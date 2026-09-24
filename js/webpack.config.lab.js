@@ -1,6 +1,9 @@
 const rspack = require('@rspack/core');
 
 module.exports = {
+  // Match webpack's AMD handling: Lodash exposes window._ on this path,
+  // which legacy templates and widgets such as bqplot-image-gl still rely on.
+  amd: {},
   resolve: {
     alias: {
       /* this includes the vue compiler */
