@@ -3,6 +3,7 @@ import * as base from '@jupyter-widgets/base';
 import { vueTemplateRender } from './VueTemplateRenderer'; // eslint-disable-line import/no-cycle
 import { VueModel } from './VueModel';
 import { VueTemplateModel } from './VueTemplateModel';
+import { saveChanges } from './saveChanges';
 import * as Vue from 'vue';
 import { capitalize, makeMap } from '@vue/shared';
 
@@ -301,7 +302,7 @@ function createContent(model, vueModel, parentView, slotScopes) {
             modelValue: vueModel.v_model,
             "onUpdate:modelValue": (v) => {
                 model.set('v_model', v === undefined ? null : v);
-                model.save_changes(model.callbacks(parentView));
+                saveChanges(model, model.callbacks(parentView));
             },
         },
     };
