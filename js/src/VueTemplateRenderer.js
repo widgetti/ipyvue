@@ -102,7 +102,7 @@ export function vueTemplateRender(createElement, model, parentView) {
     return createElement(component.functional ? { render: h => h(component) } : component);
 }
 
-function createComponentObject(model, parentView) {
+function createComponentObject(model, parentView, skipHolder) {
     if (model instanceof VueModel) {
         return {
             render(createElement) {
@@ -116,10 +116,11 @@ function createComponentObject(model, parentView) {
 
     const isTemplateModel = model.get('template') instanceof TemplateModel;
     const templateModel = isTemplateModel ? model.get('template') : model;
-    if (isTemplateModel && templateModel.get('esm_module')) {
+    const template = isTemplateModel ? templateModel.getTemplate() : templateModel.get('template');
+    if (!skipHolder && isTemplateModel && (templateModel.get('esm_module')
+        || template == null || templateModel.get('template_url'))) {
         return createTemplateHolder(model, templateModel, parentView);
     }
-    const template = templateModel.get('template');
     const sourceCodeFile = `VUE_TEMPLATE_SCRIPT_${model.cid}`;
     const vuefile = readVueFile(template, sourceCodeFile);
 
@@ -259,9 +260,16 @@ function createTemplateHolder(model, templateModel, parentView) {
             if (!moduleName) {
                 /* esm_module was unset: render the current compiled template,
                  * rebuilt only when its source changes so it keeps its state */
-                const template = templateModel.get('template');
-                if (compiled.template !== template) {
-                    compiled = { template, object: createComponentObject(model, parentView) };
+                const template = templateModel.getTemplate();
+                if (template == null) {
+                    if (!templateModel.get('template_url')) {
+                        compiled = {};
+                        return h();
+                    }
+                    return compiled.object ? h(compiled.object, data, children) : h();
+                }
+                if (compiled.template !== template || compiled.version !== version) {
+                    compiled = { template, version, object: createComponentObject(model, parentView, true) };
                 }
                 return h(compiled.object, data, children);
             }
@@ -288,7 +296,7 @@ function implementationVersion(model, templateModel) {
         const bump = () => {
             cell.version += 1;
         };
-        model.listenTo(templateModel, 'change:esm_module change:esm_export', bump);
+        model.listenTo(templateModel, 'change:template change:template_url change:esm_module change:esm_export', bump);
         model.on('change:components change:events', bump);
         implementationVersions.set(model, cell);
     }
