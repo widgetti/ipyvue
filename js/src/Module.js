@@ -66,7 +66,7 @@ export class ModuleModel extends WidgetModel {
                 refreshTemplates(this.widget_manager, (model, templateModel) => (
                     (replaced && usesModule(model, templateModel, name))
                     || (isPlugin && templateModel.get('esm_module'))
-                    || tags.some(tag => [templateModel.get('template'), ...Object.values(model.get('components') || {})]
+                    || tags.some(tag => [templateModel.getTemplate ? templateModel.getTemplate() : templateModel.get('template'), ...Object.values(model.get('components') || {})]
                         .some(template => usesTag(template, tag)))
                 ));
             }

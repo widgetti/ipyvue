@@ -13,22 +13,7 @@ export function vueTemplateRender(model, parentView) {
     return Vue.h(createComponentObject(model, parentView));
 }
 
-function createComponentObject(model, parentView) {
-    if (model instanceof VueModel) {
-        return {
-            render() {
-                return vueRender(model, parentView, {});
-            },
-        };
-    }
-    if (!(model instanceof VueTemplateModel)) {
-        return createObjectForNestedModel(model, parentView);
-    }
-
-    const isTemplateModel = model.get('template') instanceof TemplateModel;
-    const templateModel = isTemplateModel ? model.get('template') : model;
-    const template = templateModel.get('template');
-
+function createTemplateComponent(model, templateModel, parentView) {
     const componentEntries = Object.entries(model.get('components') || {});
     const instanceComponents = componentEntries.filter(([, v]) => v instanceof WidgetModel);
     const classComponents = componentEntries.filter(([, v]) => !(v instanceof WidgetModel) && !(typeof v === 'string') && !(v && v.esm_module));
@@ -47,10 +32,15 @@ function createComponentObject(model, parentView) {
 
     const esmModule = templateModel.get('esm_module');
     if (esmModule) {
-        /* Also shown while the module loads or after it failed, so a module
-         * fix or an esm_export change in that time still re-renders. */
-        const placeholder = { mixins: [createRefreshMixin(model, templateModel)], props: ['error'], render: () => null };
+        const placeholder = { props: ['error'], render: () => null };
         return getEsmAsyncComponent(esmModule, templateModel.get('esm_export'), mixin, placeholder);
+    }
+
+    const template = templateModel instanceof TemplateModel
+        ? templateModel.getTemplate()
+        : templateModel.get('template');
+    if (template == null) {
+        return null;
     }
 
     return getAsyncComponent(
@@ -63,25 +53,50 @@ function createComponentObject(model, parentView) {
     );
 }
 
-/* Changes that need a new component object; the root re-render creates it. */
+/* Changes that need a new component object; the holder re-renders to swap it. */
 const templateEvents = 'change:template change:source_url change:esm_module change:esm_export';
 const componentEvents = 'change:components change:events';
 
-function createRefreshMixin(model, templateModel) {
+function createComponentObject(model, parentView) {
+    if (model instanceof VueModel) {
+        return {
+            render() {
+                return vueRender(model, parentView, {});
+            },
+        };
+    }
+    if (!(model instanceof VueTemplateModel)) {
+        return createObjectForNestedModel(model, parentView);
+    }
+
+    const templateModel = model.get('template') instanceof TemplateModel ? model.get('template') : model;
     return {
+        inheritAttrs: false,
+        data() {
+            const comp = createTemplateComponent(model, templateModel, parentView);
+            return {
+                comp: comp ? Vue.markRaw(comp) : null,
+                version: 0,
+            };
+        },
         created() {
             this.__onTemplateChange = () => {
-                this.$root.$forceUpdate();
+                const comp = createTemplateComponent(model, templateModel, parentView);
+                this.comp = comp ? Vue.markRaw(comp) : null;
+                this.version += 1;
             };
             templateModel.on(templateEvents, this.__onTemplateChange);
             model.on(componentEvents, this.__onTemplateChange);
         },
         beforeUnmount() {
-            if (this.__onTemplateChange) {
-                templateModel.off(templateEvents, this.__onTemplateChange);
-                model.off(componentEvents, this.__onTemplateChange);
-                this.__onTemplateChange = null;
+            templateModel.off(templateEvents, this.__onTemplateChange);
+            model.off(componentEvents, this.__onTemplateChange);
+        },
+        render() {
+            if (!this.comp) {
+                return null;
             }
+            return Vue.h(this.comp, { ...this.$attrs, key: this.version }, this.$slots);
         },
     };
 }
@@ -89,7 +104,6 @@ function createRefreshMixin(model, templateModel) {
 export function createModelMixin(model, templateModel, parentView) {
     return ({
         inject: ['viewCtx'],
-        mixins: [createRefreshMixin(model, templateModel)],
         data: () => {
             return createDataMapping(model);
         },
