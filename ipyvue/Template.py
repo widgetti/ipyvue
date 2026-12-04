@@ -75,6 +75,7 @@ class Template(Widget):
     _model_module_version = Unicode(semver).tag(sync=True)
 
     template = Unicode(None, allow_none=True).tag(sync=True)
+    template_url = Unicode(None, allow_none=True).tag(sync=True)
     source_url = Unicode(None, allow_none=True).tag(sync=True)
     # When set, the component implementation comes from a precompiled ES
     # module (see ipyvue.esm.define_module) instead of compiling `template`
