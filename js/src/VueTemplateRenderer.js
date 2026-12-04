@@ -6,7 +6,7 @@ import { createObjectForNestedModel, eventToObject, vueRender } from './VueRende
 import { VueModel } from './VueModel';
 import { VueTemplateModel } from './VueTemplateModel';
 import { TemplateModel } from './Template';
-import {getAsyncComponent, getEsmAsyncComponent, getEsmComponent} from "./esmVueTemplate";
+import { compileSfc, getAsyncComponent, getEsmAsyncComponent, getEsmComponent } from "./esmVueTemplate";
 
 export function vueTemplateRender(model, parentView) {
     return Vue.h(createComponentObject(model, parentView));
@@ -52,14 +52,33 @@ function createComponentObject(model, parentView) {
         return getEsmAsyncComponent(esmModule, templateModel.get('esm_export'), mixin, placeholder);
     }
 
-    return getAsyncComponent(
-        template,
-        mixin,
-        {
-            styleOwnerKey: `template-${templateModel.model_id}`,
-            sourceURL: templateModel.get('source_url') || `ipyvue-template-${templateModel.model_id}.vue`,
-        }
-    );
+    const options = {
+        styleOwnerKey: `template-${templateModel.model_id}`,
+        sourceURL: templateModel.get('source_url') || `ipyvue-template-${templateModel.model_id}.vue`,
+    };
+    if (template == null) {
+        return Vue.defineAsyncComponent(() => new Promise((resolve) => {
+            const events = 'change:template change:template_url change:esm_module';
+            const finish = (comp) => {
+                templateModel.off(events, onReady);
+                templateModel.off('destroy', onDestroy);
+                resolve(comp);
+            };
+            const onDestroy = () => finish({ render: () => null });
+            const onReady = () => {
+                const text = templateModel.get('template');
+                if (text != null) {
+                    finish(compileSfc(text, mixin, options));
+                } else if (!templateModel.get('template_url') || templateModel.get('esm_module')) {
+                    finish({ mixins: [createRefreshMixin(model, templateModel)], render: () => null });
+                }
+            };
+            templateModel.on(events, onReady);
+            templateModel.once('destroy', onDestroy);
+            onReady();
+        }));
+    }
+    return getAsyncComponent(template, mixin, options);
 }
 
 /* Changes that need a new component object; the root re-render creates it. */

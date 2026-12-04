@@ -1,6 +1,6 @@
 /* eslint camelcase: off */
 import { DOMWidgetModel } from '@jupyter-widgets/base';
-import {TemplateModel} from './Template';
+import { TemplateModel, syncUrlAttribute } from './Template';
 import { VueTemplateModel } from './VueTemplateModel';
 import { jupyterWidgetComponent } from './VueTemplateRenderer';
 import {getAsyncComponent} from "./esmVueTemplate";
@@ -103,6 +103,7 @@ export class VueComponentModel extends DOMWidgetModel {
                 _model_module_version: version,
                 name: null,
                 component: null,
+                component_url: null,
                 source_url: null,
             },
         };
@@ -116,7 +117,7 @@ export class VueComponentModel extends DOMWidgetModel {
         const name = this.get('name');
 
         const compileComponent = () => {
-            this.compiledComponent = getAsyncComponent(this.get('component'), {}, {
+            this.compiledComponent = getAsyncComponent(this.get('component') || '', {}, {
                 styleOwnerKey: `component-${this.model_id}`,
                 sourceURL: this.get('source_url') || `ipyvue-component-${this.model_id}.vue`,
             });
@@ -158,6 +159,7 @@ export class VueComponentModel extends DOMWidgetModel {
             compileComponent();
             apps.forEach(app => registerComponentModel(app, this));
         });
+        syncUrlAttribute(this, 'component_url', 'component', 'component_fallback');
     }
 }
 
