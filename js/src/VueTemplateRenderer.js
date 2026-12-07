@@ -6,6 +6,7 @@ import { createObjectForNestedModel, eventToObject, vueRender } from './VueRende
 import { VueModel } from './VueModel';
 import { VueTemplateModel } from './VueTemplateModel';
 import { TemplateModel } from './Template';
+import { saveChanges } from './saveChanges';
 import {getAsyncComponent, getEsmAsyncComponent, getEsmComponent} from "./esmVueTemplate";
 
 export function vueTemplateRender(model, parentView) {
@@ -152,7 +153,7 @@ function createWatches(model, parentView) {
                     }
 
                     model.set(prop, value === undefined ? null : _.cloneDeep(value));
-                    model.save_changes(model.callbacks(parentView));
+                    saveChanges(model, model.callbacks(parentView));
                 },
                 deep: true,
             },
@@ -244,7 +245,7 @@ function createClassComponents(components, containerModel, parentView) {
                         );
                     } else {
                         this.model.set(prop, value);
-                        this.model.save_changes(this.model.callbacks(parentView));
+                        saveChanges(this.model, this.model.callbacks(parentView));
                     }
                 },
             }), {}),
