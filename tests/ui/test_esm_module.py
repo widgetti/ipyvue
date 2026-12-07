@@ -11,20 +11,41 @@ from IPython.display import display
 import ipyvue as vue
 
 
+def _module_registries():
+    # define_module records modules process-wide (for dependency ordering),
+    # and so does solara's replacement of it; every test gets a fresh page,
+    # so a module left over from an earlier test (e.g. one that never
+    # finishes loading) must not become a dependency of later modules
+    registries = [
+        vue.esm._module_names,
+        vue.esm._module_widgets,
+        vue.esm._module_dependencies,
+    ]
+    try:
+        import solara.server.esm_vue as solara_esm_vue
+    except ImportError:
+        pass
+    else:
+        registries += [
+            solara_esm_vue._modules,
+            solara_esm_vue._modules_added_per_kernel,
+        ]
+    return registries
+
+
 @pytest.fixture(autouse=True)
 def clean_module_registry():
-    names = list(vue.esm._module_names)
-    widgets = dict(vue.esm._module_widgets)
-    dependencies = dict(vue.esm._module_dependencies)
-    vue.esm._module_names.clear()
-    vue.esm._module_widgets.clear()
-    vue.esm._module_dependencies.clear()
+    registries = _module_registries()
+    saved = [registry.copy() for registry in registries]
+    for registry in registries:
+        registry.clear()
     yield
-    vue.esm._module_dependencies.clear()
-    vue.esm._module_dependencies.update(dependencies)
-    vue.esm._module_names[:] = names
-    vue.esm._module_widgets.clear()
-    vue.esm._module_widgets.update(widgets)
+    for registry, copy in zip(registries, saved):
+        registry.clear()
+        if isinstance(registry, list):
+            registry.extend(copy)
+        else:
+            registry.update(copy)
 
 
 @pytest.mark.parametrize("ipywidgets_runner", ["solara"], indirect=True)
@@ -720,17 +741,27 @@ def test_esm_module_code_change_while_consumer_waits(
         from ipywidgets import widget_serialization
         from IPython.display import display
 
-        module = ipyvue.define_module(
-            "esm-replaced-module",
-            code="""
-            import { h } from "vue";
+        old_code = """
+        import { h } from "vue";
 
-            export const Label = {
-                render() {
-                    return h("div", { class: "esm-replaced" }, "old code");
-                },
-            };
-            """,
+        export const Label = {
+            render() {
+                return h("div", { class: "esm-replaced" }, "old code");
+            },
+        };
+        """
+        new_code = """
+        import { h } from "vue";
+
+        export const Label = {
+            render() {
+                return h("div", { class: "esm-replaced" }, "new code");
+            },
+        };
+        """
+        ipyvue.define_module(
+            "esm-replaced-module",
+            code=old_code,
             dependencies=["pending-gate-module"],
         )
 
@@ -745,16 +776,10 @@ def test_esm_module_code_change_while_consumer_waits(
                 )
 
         display(Widget())
-        module.dependencies = []
-        module.code = """
-        import { h } from "vue";
-
-        export const Label = {
-            render() {
-                return h("div", { class: "esm-replaced" }, "new code");
-            },
-        };
-        """
+        # redefine instead of mutating a returned Module: solara's
+        # define_module returns None
+        ipyvue.define_module("esm-replaced-module", code=old_code, dependencies=[])
+        ipyvue.define_module("esm-replaced-module", code=new_code, dependencies=[])
 
     ipywidgets_runner(kernel_code)
     page_session.locator(".esm-replaced >> text=new code").wait_for()
