@@ -140,8 +140,6 @@ jobs:
         run: |
           wheel=(dist/*.whl)
           pip install "${wheel}[test]" "ipyvuetify>=3" "jupyter_server<2"
-          # Ensure the branch wheel is installed over any released ipyvue pulled by dependencies
-          pip install --force-reinstall --no-deps "${wheel}"
           ls -l "$(python -c 'import sys; print(sys.prefix)')/share/jupyter/nbextensions/jupyter-vue/nodeps-vue-sfc.js"
 
       - name: Install playwright browsers
