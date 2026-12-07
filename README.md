@@ -71,6 +71,28 @@ widget = VueTemplate(
 )
 ```
 
+Class Components
+----------------
+
+Widget classes as Vue components (passing a widget class as a value in `VueTemplate.components`, plus `objectRef` and `functionRef` props) are disabled by default.
+With this setting off, `VueTemplate` only accepts `vue_*` events from the frontend and drops other custom messages.
+In the browser, a class component stays a placeholder and shows no error.
+On the server, the `ipyvue` logger writes an error line that names `ipyvue.unsafe_class_components`.
+
+Only enable this feature when every user of the frontend may run code on the server, as in a local notebook.
+Do not enable it in any served app whose users may not run code on the server (such as a Solara or Voila app, even a public app with one user at a time).
+
+Enable via environment variable (`1`, `true`, `yes`, or `on`, case-insensitive):
+
+    $ IPYVUE_UNSAFE_CLASS_COMPONENTS=1 jupyter lab
+
+Or in Python (the setting is read for each message, so you can change it after widgets already exist):
+
+```python
+import ipyvue
+ipyvue.unsafe_class_components = True
+```
+
 Sponsors
 --------
 

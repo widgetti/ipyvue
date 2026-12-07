@@ -28,6 +28,15 @@ def _parse_bool_env(key: str, default: bool = False) -> bool:
 # or changed at runtime: ipyvue.scoped_css_support = True
 scoped_css_support = _parse_bool_env("IPYVUE_SCOPED_CSS_SUPPORT", False)
 
+# Accept the frontend messages behind widget classes as components (a class as a
+# value in `components`, plus objectRef/functionRef props). Those messages let the
+# frontend pick which Python code runs, so only enable this when every user of the
+# frontend may run code, as in a local notebook. When off, template widgets only
+# accept vue_* events.
+# Can be set via environment variable IPYVUE_UNSAFE_CLASS_COMPONENTS=1
+# or changed at runtime: ipyvue.unsafe_class_components = True
+unsafe_class_components = _parse_bool_env("IPYVUE_UNSAFE_CLASS_COMPONENTS", False)
+
 
 def _jupyter_labextension_paths():
     return [
