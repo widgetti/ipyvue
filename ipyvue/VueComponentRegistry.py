@@ -21,7 +21,8 @@ class VueComponent(DOMWidget):
     _model_module_version = Unicode(semver).tag(sync=True)
 
     name = Unicode().tag(sync=True)
-    component = Unicode().tag(sync=True)
+    component = Unicode("", allow_none=True).tag(sync=True)
+    component_url = Unicode(None, allow_none=True).tag(sync=True)
 
 
 vue_component_registry = {}
