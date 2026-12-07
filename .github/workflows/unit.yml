@@ -50,6 +50,9 @@ jobs:
       - name: Build
         run: |
           python setup.py sdist bdist_wheel
+        env:
+          # point to the source maps on jsDelivr, see js/webpack.config.js
+          JUPYTER_VUE_CDN_SOURCE_MAPS: "1"
 
       - name: Check that the SFC compiler is only in the vue-sfc chunks
         run: |
@@ -66,12 +69,17 @@ jobs:
           grep -q $marker index-vue-sfc-ts.js
           if grep -l $marker nodeps.js index.js nodeps-vue-sfc.js index-vue-sfc.js; then echo "sucrase is outside the vue-sfc-ts chunk"; exit 1; fi
 
-      - name: Check number of files in wheel
+      - name: Check the contents of the wheel
         run: |
           wheel=(dist/*.whl)
           unzip -d count ${wheel}
           ls -1 count
-          if [[ $(ls -1 count | wc -l) -ne 3 ]]; then echo "Expected 4 files/directory"; exit 1; fi
+          if [[ $(ls -1 count | wc -l) -ne 3 ]]; then echo "Expected 3 files/directories"; exit 1; fi
+          if find count -name '*.map' | grep .; then echo "source maps in the wheel"; exit 1; fi
+          ls -l dist
+          test $(wc -c < ${wheel}) -lt 3000000
+          grep -q "sourceMappingURL=https://cdn.jsdelivr.net/npm/jupyter-vue@" ipyvue/nbextension/nodeps.js
+          tar tzf js/*.tgz | grep -q package/dist/nodeps.js.map
 
       - name: Upload builds
         uses: actions/upload-artifact@v7

@@ -28,8 +28,12 @@ LONG_DESCRIPTION = "Jupyter widgets base for Vue libraries"
 
 
 def get_data_files():
+    # The source maps are not in the wheel, see js/webpack.config.js
+    nbextension = [
+        f for f in glob.glob("ipyvue/nbextension/*") if not f.endswith(".map")
+    ]
     return [
-        ("share/jupyter/nbextensions/jupyter-vue", glob.glob("ipyvue/nbextension/*")),
+        ("share/jupyter/nbextensions/jupyter-vue", nbextension),
         (
             "share/jupyter/labextensions/jupyter-vue",
             glob.glob("ipyvue/labextension/package.json"),
