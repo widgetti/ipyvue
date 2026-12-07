@@ -154,7 +154,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      # npm trusted publishing (OIDC), replaces the NPM_TOKEN secret
+      # trusted publishing (OIDC) to PyPI and npm, replaces the API token secrets
       id-token: write
     steps:
       - uses: actions/download-artifact@v8
@@ -166,21 +166,10 @@ jobs:
         with:
           node-version: "24"
 
-      - name: Install Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.11"
-
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install twine wheel
-
       - name: Publish the Python package
-        env:
-          TWINE_USERNAME: __token__
-          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
-        run: twine upload --skip-existing dist/*
+        uses: pypa/gh-action-pypi-publish@v1.14.3
+        with:
+          skip-existing: true
 
       - name: Publish the NPM package
         run: |
