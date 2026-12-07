@@ -103,20 +103,26 @@ export class VueComponentModel extends DOMWidgetModel {
                 _model_module_version: version,
                 name: null,
                 component: null,
+                component_url: null,
                 source_url: null,
             },
         };
     }
 
+    getComponent() {
+        return this.get('component') || this._urlComponent || '';
+    }
+
     constructor(...args) {
         super(...args);
+        this._urlComponent = null;
 
         const [, { widget_manager }] = args;
 
         const name = this.get('name');
 
         const compileComponent = () => {
-            this.compiledComponent = getAsyncComponent(this.get('component'), {}, {
+            this.compiledComponent = getAsyncComponent(this.getComponent(), {}, {
                 styleOwnerKey: `component-${this.model_id}`,
                 sourceURL: this.get('source_url') || `ipyvue-component-${this.model_id}.vue`,
             });
@@ -139,7 +145,7 @@ export class VueComponentModel extends DOMWidgetModel {
                 function find_usage(searchName) {
                     affectedComponents.push(searchName);
                     componentModels
-                        .filter(model => usesTag(model.get('component'), searchName))
+                        .filter(model => usesTag(model.getComponent(), searchName))
                         .forEach((model) => {
                             const cname = model.get('name');
                             if (!affectedComponents.includes(cname)) {
@@ -151,13 +157,36 @@ export class VueComponentModel extends DOMWidgetModel {
                 find_usage(name);
 
                 refreshTemplates(widget_manager, (model, templateModel) => affectedComponents
-                    .some(cname => usesTag(templateModel.get('template'), cname)));
+                    .some(cname => usesTag(
+                        templateModel.getTemplate ? templateModel.getTemplate() : templateModel.get('template'),
+                        cname,
+                    )));
             })();
         });
         this.on('change:source_url', () => {
             compileComponent();
             apps.forEach(app => registerComponentModel(app, this));
         });
+        const loadComponentUrl = () => {
+            const url = this.get('component_url');
+            const hadUrl = this._urlComponent != null;
+            this._urlComponent = null;
+            if (!url) {
+                if (hadUrl) this.trigger('change:component');
+                return;
+            }
+            fetch(url)
+                .then(r => (r.ok ? r.text() : Promise.reject(new Error(`Failed to fetch ${url}: ${r.status}`))))
+                .then((text) => {
+                    if (this.get('component_url') === url) {
+                        this._urlComponent = text;
+                        this.trigger('change:component');
+                    }
+                })
+                .catch(err => console.error(err));
+        };
+        this.on('change:component_url', loadComponentUrl);
+        loadComponentUrl();
     }
 }
 
