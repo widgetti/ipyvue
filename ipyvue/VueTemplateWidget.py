@@ -1,3 +1,5 @@
+from itertools import islice
+import logging
 import os
 from traitlets import Any, Unicode, List, Dict, Union, Instance
 from ipywidgets import DOMWidget
@@ -8,9 +10,26 @@ from ._version import semver
 from .ForceLoad import force_load_instance
 import inspect
 from importlib import import_module
+import ipyvue
 
 OBJECT_REF = "objectRef"
 FUNCTION_REF = "functionRef"
+
+logger = logging.getLogger("ipyvue")
+
+_MAX_LOGGED_KEYS = 10
+_MAX_LOGGED_KEY_LENGTH = 64
+
+
+def _dropped_content_summary(content):
+    if not isinstance(content, dict):
+        return f"type={type(content).__name__}"
+    keys = [
+        key[:_MAX_LOGGED_KEY_LENGTH]
+        for key in islice(content.keys(), _MAX_LOGGED_KEYS)
+        if isinstance(key, str)
+    ]
+    return f"type=dict, keys={keys}"
 
 
 class Events(object):
@@ -19,6 +38,23 @@ class Events(object):
         self.events = [item[4:] for item in dir(self) if item.startswith("vue_")]
 
     def _handle_event(self, _, content, buffers):
+        # see ipyvue.unsafe_class_components
+        if not ipyvue.unsafe_class_components:
+            if not isinstance(content, dict) or not isinstance(
+                content.get("event"), str
+            ):
+                logger.error(
+                    "%s: dropped a frontend message that is not an event. To use "
+                    "widget classes as components, enable "
+                    "ipyvue.unsafe_class_components (only when all users may run "
+                    "code). Payload: %s",
+                    type(self).__name__,
+                    _dropped_content_summary(content),
+                )
+                return
+            self._call_vue_method(content, buffers)
+            return
+
         def resolve_ref(value):
             if isinstance(value, dict):
                 if OBJECT_REF in value.keys():
@@ -52,12 +88,15 @@ class Events(object):
                 if w.model_id != content["destroy_widget"]
             ]
         elif "event" in content.keys():
-            event = content.get("event", "")
-            data = content.get("data", {})
-            if buffers:
-                getattr(self, "vue_" + event)(data, buffers)
-            else:
-                getattr(self, "vue_" + event)(data)
+            self._call_vue_method(content, buffers)
+
+    def _call_vue_method(self, content, buffers):
+        event = content.get("event", "")
+        data = content.get("data", {})
+        if buffers:
+            getattr(self, "vue_" + event)(data, buffers)
+        else:
+            getattr(self, "vue_" + event)(data)
 
 
 def _value_to_json(x, obj):

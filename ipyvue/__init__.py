@@ -1,3 +1,5 @@
+import os
+
 from ._version import __version__
 from .Html import Html
 from .Template import Template, watch
@@ -9,6 +11,26 @@ from .VueComponentRegistry import (
     register_component_from_string,
     register_component_from_file,
 )
+
+
+def _parse_bool_env(key: str, default: bool = False) -> bool:
+    """Parse boolean from environment variable."""
+    val = os.environ.get(key, "").lower()
+    if val in ("1", "true", "yes", "on"):
+        return True
+    if val in ("0", "false", "no", "off"):
+        return False
+    return default
+
+
+# Accept the frontend messages behind widget classes as components (a class as a
+# value in `components`, plus objectRef/functionRef props). Those messages let the
+# frontend pick which Python code runs, so only enable this when every user of the
+# frontend may run code, as in a local notebook. When off, template widgets only
+# accept vue_* events.
+# Can be set via environment variable IPYVUE_UNSAFE_CLASS_COMPONENTS=1
+# or changed at runtime: ipyvue.unsafe_class_components = True
+unsafe_class_components = _parse_bool_env("IPYVUE_UNSAFE_CLASS_COMPONENTS", False)
 
 
 def _jupyter_labextension_paths():
