@@ -21,10 +21,10 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.11"
-      - name: Install dependencies
-        run: pip install -r .github/requirements.txt
-      - name: Run black
-        run: black . --check
+      - name: Install pre-commit
+        run: pip install pre-commit
+      - name: Run pre-commit hooks
+        run: pre-commit run --all-files --show-diff-on-failure
 
   build:
     runs-on: ubuntu-24.04
