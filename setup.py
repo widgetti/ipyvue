@@ -181,6 +181,12 @@ setup(
     description="Jupyter widgets base for Vue libraries",
     long_description=LONG_DESCRIPTION,
     include_package_data=True,
+    # MANIFEST.in puts the built extensions in the sdist, the wheel has them only once,
+    # in data_files. A pip install puts those in share/jupyter, where Jupyter looks.
+    # _jupyter_nbextension_paths points there, see _extension_src in ipyvue/__init__.py.
+    exclude_package_data={
+        "ipyvue": ["nbextension/*", "labextension/*", "labextension/static/*"]
+    },
     data_files=get_data_files(),
     python_requires=">=3.8",
     install_requires=[

@@ -33,10 +33,20 @@ def _parse_bool_env(key: str, default: bool = False) -> bool:
 unsafe_class_components = _parse_bool_env("IPYVUE_UNSAFE_CLASS_COMPONENTS", False)
 
 
+def _extension_src(name, data_dir):
+    """The built extension: in the checkout for a development install. A wheel has the
+    extensions only in data_files, which pip installs in sys.prefix/share/jupyter."""
+    import sys
+
+    if os.path.isdir(os.path.join(os.path.dirname(__file__), name)):
+        return name
+    return os.path.join(sys.prefix, "share", "jupyter", data_dir, "jupyter-vue")
+
+
 def _jupyter_labextension_paths():
     return [
         {
-            "src": "labextension",
+            "src": _extension_src("labextension", "labextensions"),
             "dest": "jupyter-vue",
         }
     ]
@@ -46,7 +56,7 @@ def _jupyter_nbextension_paths():
     return [
         {
             "section": "notebook",
-            "src": "nbextension",
+            "src": _extension_src("nbextension", "nbextensions"),
             "dest": "jupyter-vue",
             "require": "jupyter-vue/extension",
         }
