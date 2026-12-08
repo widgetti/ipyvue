@@ -77,7 +77,7 @@ jobs:
           if [[ $(ls -1 count | wc -l) -ne 3 ]]; then echo "Expected 3 files/directories"; exit 1; fi
           if find count -name '*.map' | grep .; then echo "source maps in the wheel"; exit 1; fi
           ls -l dist
-          test $(wc -c < ${wheel}) -lt 3000000
+          if [[ $(wc -c < ${wheel}) -ge 2000000 ]]; then echo "The wheel is 2 MB or larger"; exit 1; fi
           grep -q "sourceMappingURL=https://cdn.jsdelivr.net/npm/jupyter-vue@" ipyvue/nbextension/nodeps.js
           tar tzf js/*.tgz | grep -q package/dist/nodeps.js.map
 
