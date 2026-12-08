@@ -90,6 +90,11 @@ jobs:
         python-version: [3.8, 3.9, "3.10", "3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v7
+        with:
+          # without the ipyvue directory, which would shadow the installed wheel
+          sparse-checkout: |
+            .github
+            tests
 
       - uses: actions/download-artifact@v8
         with:
@@ -106,19 +111,20 @@ jobs:
       - name: Install
         run: pip install dist/*.whl
 
-      - name: test with pytest
-        run: coverage run -m pytest --color=yes tests/unit
+      - name: Check that the installed wheel is imported
+        run: python -c "import ipyvue; assert 'site-packages' in ipyvue.__file__, ipyvue.__file__"
 
-      - name: Import
-        # do the import in a subdirectory, as after installation, files in de current directory are also imported
-        run: |
-          (mkdir test-install; cd test-install; python -c "from ipyvue import Html")
+      - name: test with pytest
+        run: coverage run --source=ipyvue -m pytest --color=yes tests/unit
 
   ui-test:
     needs: [build]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          # without the ipyvue directory, which would shadow the installed wheel
+          sparse-checkout: tests
 
       - uses: actions/download-artifact@v8
         with:
@@ -134,6 +140,7 @@ jobs:
           wheel=(dist/*.whl)
           pip install "${wheel}[test]" "ipyvuetify>=3" "jupyter_server<2"
           ls -l "$(python -c 'import sys; print(sys.prefix)')/share/jupyter/nbextensions/jupyter-vue/nodeps-vue-sfc.js"
+          python -c "import ipyvue; assert 'site-packages' in ipyvue.__file__, ipyvue.__file__"
 
       - name: Install playwright browsers
         run: playwright install chromium
