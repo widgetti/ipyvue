@@ -40,6 +40,14 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install the npm dependencies
+        working-directory: js
+        # Exactly the versions in package-lock.json, and an error when it does not match
+        # package.json. The npm install of the build then has nothing to install, and
+        # runs the prepare script, which builds the extensions with jupyter-builder from
+        # the build environment.
+        run: npm ci --ignore-scripts
+
       - name: Build
         # the sdist, and the wheel from the sdist
         run: uv build
