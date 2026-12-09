@@ -1,12 +1,12 @@
 var fs = require('fs');
 var path = require('path');
 var version = require('./package.json').version;
-const webpack = require('webpack');
+const rspack = require('@rspack/core');
 
 const nbextensionPath = path.resolve(__dirname, '..', 'ipyvue', 'nbextension');
 const distPath = path.resolve(__dirname, 'dist');
 
-const definePlugin = new webpack.DefinePlugin({
+const definePlugin = new rspack.DefinePlugin({
     __VUE_OPTIONS_API__: true,
     __VUE_PROD_DEVTOOLS__: false,
 });
@@ -20,7 +20,7 @@ const cdnSourceMaps = !!process.env.JUPYTER_VUE_CDN_SOURCE_MAPS;
 
 /* What devtool: 'source-map' does, with the url of the map on jsDelivr. */
 const cdnSourceMapPlugin = (namespace) =>
-    new webpack.SourceMapDevToolPlugin({
+    new rspack.SourceMapDevToolPlugin({
         filename: '[file].map',
         publicPath: `https://cdn.jsdelivr.net/npm/jupyter-vue@${version}/dist/`,
         namespace,
@@ -41,10 +41,12 @@ class CopyToNbextension {
 
 /* The vue-sfc chunk (see src/esmVueTemplate.js) gets one file with a stable name, so a
  * host can preload it: Solara adds
- * <script src=".../jupyter-vue/nodeps-vue-sfc.js" data-webpack="jupyter-vue-nodeps:chunk-vue-sfc"
+ * <script src=".../jupyter-vue/nodeps-vue-sfc.js" data-rspack="jupyter-vue-nodeps:chunk-vue-sfc"
  *         onerror="event.target.remove()">.
- * webpack reuses a tag with that src or data-webpack, also one that already failed, and then
+ * webpack reuses a tag with that src or data-rspack, also one that already failed, and then
  * waits 120 s for it; onerror removes a failed tag, so webpack adds a new one.
+ * The build runs rspack, which names the attribute data-rspack; up to 3.2.1 it ran webpack
+ * itself, which names it data-webpack.
  * The vue-sfc-ts chunk (sucrase, see src/sfcCompiler.js) has a stable name in the same way:
  * nodeps-vue-sfc-ts.js and index-vue-sfc-ts.js.
  * index.js and nodeps.js share a folder, so each has its own chunk file name and its
@@ -55,6 +57,9 @@ class CopyToNbextension {
 const optimization = {
     chunkIds: 'named',
     splitChunks: false,
+    // rspack drops the license comments by default; this puts them in [file].LICENSE.txt,
+    // as webpack did.
+    minimizer: [new rspack.SwcJsMinimizerRspackPlugin({ extractComments: true })],
 };
 
 const ignoreWarnings = [
@@ -65,6 +70,11 @@ const ignoreWarnings = [
         ),
 ];
 
+/* Unlike webpack, rspack only parses AMD modules when this is set. Lodash then sets window._,
+ * which legacy templates and widgets such as bqplot-image-gl still rely on.
+ */
+const amd = {};
+
 function amdBundle({ entry, name, externals }) {
     const uniqueName = `jupyter-vue-${name}`;
     return {
@@ -74,7 +84,7 @@ function amdBundle({ entry, name, externals }) {
             chunkFilename: `${name}-[name].js`,
             uniqueName,
             path: distPath,
-            libraryTarget: 'amd',
+            library: { type: 'amd' },
             publicPath: '',
             compareBeforeEmit: false,
         },
@@ -97,6 +107,7 @@ function amdBundle({ entry, name, externals }) {
             new CopyToNbextension(),
         ],
         ignoreWarnings,
+        amd,
     };
 }
 
@@ -106,11 +117,12 @@ module.exports = [
         output: {
             filename: 'extension.js',
             path: nbextensionPath,
-            libraryTarget: 'amd'
+            library: { type: 'amd' },
         },
         mode: 'production',
         plugins: [definePlugin],
         ignoreWarnings,
+        amd,
     },
     amdBundle({
         entry: './lib/embed.js',
