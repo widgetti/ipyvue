@@ -45,7 +45,7 @@ jobs:
         # package.json. The npm install of the build then has nothing to install, and
         # runs the prepare script, which builds the extensions with jupyter-builder from
         # the build environment.
-        run: npm ci --ignore-scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Build
         # the sdist, and the wheel from the sdist
