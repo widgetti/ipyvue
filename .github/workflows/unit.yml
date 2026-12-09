@@ -166,6 +166,8 @@ jobs:
         with:
           name: ipyvue-test-results
           path: test-results
+          # pytest only writes test-results when a test fails
+          if-no-files-found: ignore
 
   release:
     if: startsWith(github.event.ref, 'refs/tags/v')
