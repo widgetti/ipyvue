@@ -35,7 +35,7 @@ unsafe_class_components = _parse_bool_env("IPYVUE_UNSAFE_CLASS_COMPONENTS", Fals
 
 def _extension_src(name, data_dir):
     """The built extension: in the checkout for a development install. A wheel has the
-    extensions only in data_files, which pip installs in sys.prefix/share/jupyter."""
+    extensions only in its .data dir, which pip installs in sys.prefix/share/jupyter."""
     import sys
 
     if os.path.isdir(os.path.join(os.path.dirname(__file__), name)):

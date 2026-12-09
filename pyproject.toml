@@ -1,9 +1,103 @@
 [build-system]
 requires = [
-    "setuptools>=40.8.0",
-    "wheel",
+    "hatchling>=1.27",
+    "hatch-jupyter-builder>=0.9.1",
     # jupyter-builder needs Python >= 3.10. It only runs when building from a git
-    # checkout; the sdist ships the built extensions, so setup.py skips the JS build.
+    # checkout; the sdist has the built extensions, so a build from the sdist skips npm.
     "jupyter-builder>=1.0.0; python_version >= '3.10'",
 ]
-build-backend = "setuptools.build_meta"
+build-backend = "hatchling.build"
+
+[project]
+name = "ipyvue"
+dynamic = ["version"]
+description = "Jupyter widgets base for Vue libraries"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.8"
+authors = [
+    { name = "Mario Buikhuizen", email = "mbuikhuizen@gmail.com" },
+    { name = "Maarten Breddels", email = "maartenbreddels@gmail.com" },
+]
+keywords = ["ipython", "jupyter", "widgets"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Framework :: IPython",
+    "Framework :: Jupyter",
+    "Framework :: Jupyter :: JupyterLab :: Extensions :: Prebuilt",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Topic :: Multimedia :: Graphics",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.8",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+]
+dependencies = ["ipywidgets>=7.0.0"]
+
+[project.optional-dependencies]
+test = ["solara[pytest]"]
+dev = ["pre-commit"]
+
+[project.urls]
+Homepage = "https://github.com/widgetti/ipyvue"
+Issues = "https://github.com/widgetti/ipyvue/issues"
+
+[tool.hatch.version]
+# bump2version keeps this and js/package.json the same, see .bumpversion.cfg
+path = "ipyvue/_version.py"
+
+[tool.hatch.build.hooks.jupyter-builder]
+build-function = "hatch_jupyter_builder.npm_builder"
+ensured-targets = [
+    "ipyvue/nbextension/extension.js",
+    "ipyvue/nbextension/index.js",
+    "ipyvue/nbextension/index-vue-sfc.js",
+    "ipyvue/nbextension/index-vue-sfc-ts.js",
+    "ipyvue/nbextension/nodeps.js",
+    "ipyvue/nbextension/nodeps-vue-sfc.js",
+    "ipyvue/nbextension/nodeps-vue-sfc-ts.js",
+    "ipyvue/labextension/package.json",
+    "ipyvue/labextension/static/style.js",
+]
+# Only an sdist has PKG-INFO. A build from it uses the extensions it ships, so it needs no
+# npm. A build from a git checkout always builds them, so it never ships stale ones.
+skip-if-exists = ["PKG-INFO"]
+
+[tool.hatch.build.hooks.jupyter-builder.build-kwargs]
+path = "js"
+# npm install runs the prepare script, which builds everything; an npm run build after it
+# would build it all again.
+build_cmd = ""
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/ipyvue",
+    "/js/src",
+    "/js/.babelrc",
+    "/js/package.json",
+    "/js/package-lock.json",
+    "/js/webpack.config.js",
+    "/js/webpack.config.lab.js",
+    "/jupyter-vue.json",
+]
+# git ignores the built extensions, the sdist has them so that a build from it skips npm.
+# The source maps are not in the packages, see js/webpack.config.js.
+artifacts = ["/ipyvue/nbextension", "/ipyvue/labextension", "!*.map"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["ipyvue"]
+# The wheel has the built extensions once, in shared-data. pip installs those in
+# sys.prefix/share/jupyter, where Jupyter looks. _jupyter_nbextension_paths points there,
+# see _extension_src in ipyvue/__init__.py.
+exclude = ["/ipyvue/nbextension", "/ipyvue/labextension", "*.map"]
+
+[tool.hatch.build.targets.wheel.shared-data]
+"ipyvue/nbextension" = "share/jupyter/nbextensions/jupyter-vue"
+"ipyvue/labextension" = "share/jupyter/labextensions/jupyter-vue"
+"jupyter-vue.json" = "etc/jupyter/nbconfig/notebook.d/jupyter-vue.json"

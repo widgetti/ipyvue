@@ -11,8 +11,8 @@ const definePlugin = new webpack.DefinePlugin({
     __VUE_PROD_DEVTOOLS__: false,
 });
 
-/* The source maps are larger than the code, so the wheel leaves them out (see setup.py and
- * MANIFEST.in). The npm package has them in dist/. CI, which builds the packages we publish,
+/* The source maps are larger than the code, so the Python packages leave them out (see
+ * pyproject.toml). The npm package has them in dist/. CI, which builds the packages we publish,
  * sets JUPYTER_VUE_CDN_SOURCE_MAPS: the files then point to the maps of this version on
  * jsDelivr. Other builds point to the local .map files, which match the local code.
  */
