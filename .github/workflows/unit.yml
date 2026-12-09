@@ -181,8 +181,9 @@ jobs:
       - name: Publish the NPM package
         run: |
           cd js
-          echo $PRE_RELEASE
-          if [[ $PRE_RELEASE == "true" ]]; then export TAG="next"; else export TAG="latest"; fi
-          npm publish --tag ${TAG} --access public *.tgz
-        env:
-          PRE_RELEASE: ${{ github.event.release.prerelease }}
+          # A pre-release (a version like 3.2.0-alpha.1) goes to the next tag, so that
+          # npm install jupyter-vue keeps getting the latest stable version.
+          version=$(tar xzf *.tgz -O package/package.json | node -p "JSON.parse(require('fs').readFileSync(0)).version")
+          if [[ $version == *-* ]]; then tag=next; else tag=latest; fi
+          echo "Publishing jupyter-vue $version with tag $tag"
+          npm publish --tag "$tag" --access public *.tgz
