@@ -17,14 +17,12 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - name: Install Python
-        uses: actions/setup-python@v7
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: "3.11"
-      - name: Install pre-commit
-        run: pip install pre-commit
       - name: Run pre-commit hooks
-        run: pre-commit run --all-files --show-diff-on-failure
+        run: uvx pre-commit run --all-files --show-diff-on-failure
 
   build:
     runs-on: ubuntu-24.04
@@ -108,16 +106,14 @@ jobs:
         with:
           name: ipyvue-dist-${{ github.run_number }}
 
-      - name: Install Python
-        uses: actions/setup-python@v7
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ matrix.python-version }}
-
-      - name: Install dependencies
-        run: pip install -r .github/requirements.txt
+          activate-environment: true
 
       - name: Install
-        run: pip install dist/*.whl
+        run: uv pip install -r .github/requirements.txt dist/*.whl
 
       - name: Check that the installed wheel is imported
         run: python -c "import ipyvue; assert 'site-packages' in ipyvue.__file__, ipyvue.__file__"
@@ -138,15 +134,16 @@ jobs:
         with:
           name: ipyvue-dist-${{ github.run_number }}
 
-      - name: Install Python
-        uses: actions/setup-python@v7
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: "3.12"
+          activate-environment: true
 
       - name: Install vuetify and test deps
         run: |
           wheel=(dist/*.whl)
-          pip install "${wheel}[test]" "ipyvuetify>=3" "jupyter_server<2"
+          uv pip install "${wheel}[test]" "ipyvuetify>=3" "jupyter_server<2"
           ls -l "$(python -c 'import sys; print(sys.prefix)')/share/jupyter/nbextensions/jupyter-vue/nodeps-vue-sfc.js"
           python -c "import ipyvue; assert 'site-packages' in ipyvue.__file__, ipyvue.__file__"
 
