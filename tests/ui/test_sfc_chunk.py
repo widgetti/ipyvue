@@ -147,6 +147,7 @@ def test_plain_templates_load_sfc_chunk_once(
     assert ts_chunk_requests == []
 
 
+@pytest.mark.parametrize("ipywidgets_runner", ["solara"], indirect=True)
 def test_script_setup_ts_loads_both_chunks(
     ts_chunk_requests, ipywidgets_runner, page_session: playwright.sync_api.Page
 ):

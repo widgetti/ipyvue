@@ -150,15 +150,17 @@ jobs:
       - name: Install vuetify and test deps
         run: |
           wheel=(dist/*.whl)
-          uv pip install "${wheel}[test]" "ipyvuetify>=3" "jupyter_server<2"
+          uv pip install "${wheel}[test]" "ipyvuetify>=3" "jupyter_server<2" pytest-xdist
           ls -l "$(python -c 'import sys; print(sys.prefix)')/share/jupyter/nbextensions/jupyter-vue/nodeps-vue-sfc.js"
           python -c "import ipyvue; assert 'site-packages' in ipyvue.__file__, ipyvue.__file__"
 
       - name: Install playwright browsers
-        run: playwright install chromium
+        run: playwright install --only-shell chromium
 
       - name: Run ui-tests
-        run: pytest tests/ui/ --video=retain-on-failure --solara-update-snapshots-ci -s
+        # -n 4: the runner has 4 CPUs. -n auto counts physical cores (psutil is installed),
+        # which can give 2, and more than 4 workers was slower and timed out.
+        run: pytest tests/ui/ -n 4 --video=retain-on-failure --solara-update-snapshots-ci -s
 
       - name: Upload Test artifacts
         if: always()
