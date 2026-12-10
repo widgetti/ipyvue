@@ -60,7 +60,6 @@ def test_vue_with_vue_widget_child(
     expect(parent.locator(":nth-child(1)")).to_contain_text("I am a widget sibling")
 
 
-@pytest.mark.parametrize("ipywidgets_runner", ["solara"], indirect=True)
 @pytest.mark.parametrize("parent_is_template", [True, False])
 def test_vue_with_vue_template_child(
     ipywidgets_runner, page_session: playwright.sync_api.Page, parent_is_template
@@ -159,7 +158,7 @@ def test_vue_ipywidgets_vue(ipywidgets_runner, page_session: playwright.sync_api
         parent.add_class("ipywidgets-parent")
         grant_parent = vue.Html(
             tag="div",
-            children=[child],
+            children=[parent],
             class_="test-grandparent",
         )
         display(grant_parent)
@@ -167,4 +166,6 @@ def test_vue_ipywidgets_vue(ipywidgets_runner, page_session: playwright.sync_api
     ipywidgets_runner(kernel_code)
     grand_parent = page_session.locator(".test-grandparent")
     grand_parent.wait_for()
-    expect(grand_parent.locator(".test-child")).to_contain_text("I am a widget sibling")
+    expect(grand_parent.locator(".ipywidgets-parent .test-child")).to_contain_text(
+        "I am a widget sibling"
+    )
