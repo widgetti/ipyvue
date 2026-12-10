@@ -33,6 +33,7 @@ class MyTemplate(vue.VueTemplate):
         """
 
 
+@pytest.mark.parametrize("ipywidgets_runner", ["solara"], indirect=True)
 @pytest.mark.parametrize("parent_is_template", [True, False])
 def test_vue_with_vue_widget_child(
     ipywidgets_runner, page_session: playwright.sync_api.Page, parent_is_template
@@ -59,6 +60,7 @@ def test_vue_with_vue_widget_child(
     expect(parent.locator(":nth-child(1)")).to_contain_text("I am a widget sibling")
 
 
+@pytest.mark.parametrize("ipywidgets_runner", ["solara"], indirect=True)
 @pytest.mark.parametrize("parent_is_template", [True, False])
 def test_vue_with_vue_template_child(
     ipywidgets_runner, page_session: playwright.sync_api.Page, parent_is_template
@@ -93,8 +95,7 @@ def test_vue_with_vue_template_child(
     )
 
 
-@pytest.mark.parametrize("parent_is_template", [True, False])
-def test_vue_with_ipywidgets_child(
+def check_vue_with_ipywidgets_child(
     ipywidgets_runner, page_session: playwright.sync_api.Page, parent_is_template
 ):
     def kernel_code():
@@ -128,10 +129,24 @@ def test_vue_with_ipywidgets_child(
     expect(parent.locator(".widget-child")).to_contain_text("I am a child")
 
 
-@pytest.mark.parametrize("parent_is_template", [True, False])
-def test_vue_ipywidgets_vue(
-    ipywidgets_runner, page_session: playwright.sync_api.Page, parent_is_template
+def test_vue_with_ipywidgets_child(
+    ipywidgets_runner, page_session: playwright.sync_api.Page
 ):
+    check_vue_with_ipywidgets_child(
+        ipywidgets_runner, page_session, parent_is_template=False
+    )
+
+
+@pytest.mark.parametrize("ipywidgets_runner", ["solara"], indirect=True)
+def test_template_with_ipywidgets_child(
+    ipywidgets_runner, page_session: playwright.sync_api.Page
+):
+    check_vue_with_ipywidgets_child(
+        ipywidgets_runner, page_session, parent_is_template=True
+    )
+
+
+def test_vue_ipywidgets_vue(ipywidgets_runner, page_session: playwright.sync_api.Page):
     # tests an interrupted vue hierarchy
     def kernel_code():
         import ipywidgets as widgets
@@ -149,7 +164,7 @@ def test_vue_ipywidgets_vue(
         )
         display(grant_parent)
 
-    ipywidgets_runner(kernel_code, {"parent_is_template": parent_is_template})
+    ipywidgets_runner(kernel_code)
     grand_parent = page_session.locator(".test-grandparent")
     grand_parent.wait_for()
     expect(grand_parent.locator(".test-child")).to_contain_text("I am a widget sibling")

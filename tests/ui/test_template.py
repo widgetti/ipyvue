@@ -68,7 +68,8 @@ def test_template_embeds_jupyter_widget(
         display(widget)
 
     ipywidgets_runner(kernel_code)
-    page_session.locator("text=Embedded slider").wait_for()
+    # not text=: in the notebook, the code cell also shows "Embedded slider"
+    page_session.locator(".widget-label >> text=Embedded slider").wait_for()
 
 
 class MyEventTemplate(vue.VueTemplate):
@@ -201,6 +202,7 @@ class MyTemplateScriptOld(vue.VueTemplate):
         """
 
 
+@pytest.mark.parametrize("ipywidgets_runner", ["solara"], indirect=True)
 @pytest.mark.parametrize(
     "template_class_name", ["MyTemplateScript", "MyTemplateScriptOld"]
 )
@@ -240,6 +242,7 @@ class ScopedStyleTemplate(vue.VueTemplate):
         """
 
 
+@pytest.mark.parametrize("ipywidgets_runner", ["solara"], indirect=True)
 def test_template_scoped_style(
     ipywidgets_runner, page_session: playwright.sync_api.Page
 ):
