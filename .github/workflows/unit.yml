@@ -160,15 +160,15 @@ jobs:
       - name: Run ui-tests
         # -n 4: the runner has 4 CPUs. -n auto counts physical cores (psutil is installed),
         # which can give 2, and more than 4 workers was slower and timed out.
-        run: pytest tests/ui/ -n 4 --video=retain-on-failure --solara-update-snapshots-ci -s
+        run: pytest tests/ui/ -n 4
 
       - name: Upload Test artifacts
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: ipyvue-test-results
-          path: test-results
-          # pytest only writes test-results when a test fails
+          # a screenshot and the HTML of the page of each failed test, see tests/ui/conftest.py
+          path: ui-test-failures
           if-no-files-found: ignore
 
   release:
