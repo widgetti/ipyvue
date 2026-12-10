@@ -129,17 +129,29 @@ jobs:
         run: coverage run --source=ipyvue -m pytest --color=yes tests/unit
 
   ui-test:
-    needs: [build]
+    # Starts together with the build job, installs everything except the wheel, and
+    # waits for the build job only before it installs the wheel.
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      # to see whether the build job finished
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - hosts: solara
+            select: not voila and not jupyter_lab and not jupyter_notebook
+          - hosts: jupyter
+            select: voila or jupyter_lab or jupyter_notebook
+    name: ui-test (${{ matrix.hosts }})
     steps:
       - uses: actions/checkout@v7
         with:
           # without the ipyvue directory, which would shadow the installed wheel
-          sparse-checkout: tests
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: ipyvue-dist-${{ github.run_number }}
+          sparse-checkout: |
+            .github/scripts
+            tests
 
       - name: Install uv and Python
         uses: astral-sh/setup-uv@v10.4.2
@@ -148,25 +160,40 @@ jobs:
           activate-environment: true
 
       - name: Install vuetify and test deps
-        run: |
-          wheel=(dist/*.whl)
-          uv pip install "${wheel}[test]" "ipyvuetify>=3" "jupyter_server<2" pytest-xdist
-          ls -l "$(python -c 'import sys; print(sys.prefix)')/share/jupyter/nbextensions/jupyter-vue/nodeps-vue-sfc.js"
-          python -c "import ipyvue; assert 'site-packages' in ipyvue.__file__, ipyvue.__file__"
+        # this also installs ipyvue from PyPI, which the wheel replaces below
+        run: uv pip install "solara[pytest]" "ipyvuetify>=3" "jupyter_server<2" pytest-xdist
 
       - name: Install playwright browsers
         run: playwright install --only-shell chromium
 
+      - name: Wait for the build job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/wait-for-job.sh build
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: ipyvue-dist-${{ github.run_number }}
+
+      - name: Install the wheel
+        run: |
+          wheel=(dist/*.whl)
+          uv pip install --reinstall-package ipyvue "${wheel}[test]"
+          ls -l "$(python -c 'import sys; print(sys.prefix)')/share/jupyter/nbextensions/jupyter-vue/nodeps-vue-sfc.js"
+          python -c "import ipyvue; assert 'site-packages' in ipyvue.__file__, ipyvue.__file__"
+          # the wheel replaced the ipyvue from PyPI
+          python -c "from importlib.metadata import distribution as d; u = d('ipyvue').read_text('direct_url.json'); assert u and '.whl' in u, u"
+
       - name: Run ui-tests
         # -n 4: the runner has 4 CPUs. -n auto counts physical cores (psutil is installed),
         # which can give 2, and more than 4 workers was slower and timed out.
-        run: pytest tests/ui/ -n 4
+        run: pytest tests/ui/ -n 4 -k "${{ matrix.select }}"
 
       - name: Upload Test artifacts
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: ipyvue-test-results
+          name: ipyvue-test-results-${{ matrix.hosts }}
           # a screenshot and the HTML of the page of each failed test, see tests/ui/conftest.py
           path: ui-test-failures
           if-no-files-found: ignore
