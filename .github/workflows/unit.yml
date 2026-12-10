@@ -129,8 +129,9 @@ jobs:
         run: coverage run --source=ipyvue -m pytest --color=yes tests/unit
 
   ui-test:
-    # Starts together with the build job, installs everything except the wheel, and
-    # waits for the build job only before it installs the wheel.
+    # Builds the wheel itself, so that it does not wait for the build job. At the end it
+    # checks that the build job built the same wheel and sdist, which are the ones that
+    # the test jobs test and that a release publishes.
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -146,15 +147,14 @@ jobs:
             select: voila or jupyter_lab or jupyter_notebook
     name: ui-test (${{ matrix.hosts }})
     env:
-      # compile while the build job runs, not in the first tests
       UV_COMPILE_BYTECODE: 1
     steps:
       - uses: actions/checkout@v7
+
+      - name: Install node
+        uses: actions/setup-node@v7
         with:
-          # without the ipyvue directory, which would shadow the installed wheel
-          sparse-checkout: |
-            .github/scripts
-            tests
+          node-version: "24"
 
       - name: Install uv and Python
         uses: astral-sh/setup-uv@v10.4.2
@@ -162,25 +162,23 @@ jobs:
           python-version: "3.12"
           activate-environment: true
 
+      - name: Install the npm dependencies
+        working-directory: js
+        # the same as in the build job, so that the build gives the same wheel
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Build
+        run: uv build
+        env:
+          JUPYTER_VUE_CDN_SOURCE_MAPS: "1"
+
+      - name: Remove the ipyvue directory
+        # it would shadow the installed wheel
+        run: rm -r ipyvue
+
       - name: Install vuetify and test deps
         # this also installs ipyvue from PyPI, which the wheel replaces below
         run: uv pip install "solara[pytest]" "ipyvuetify>=3" "jupyter_server<2" pytest-xdist
-
-      - name: Install playwright browsers
-        run: playwright install --only-shell chromium
-
-      - name: Warm up
-        # while the build job runs, so that the first tests don't start the servers cold
-        run: python .github/scripts/warm-up.py
-
-      - name: Wait for the build job
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/wait-for-job.sh build
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: ipyvue-dist-${{ github.run_number }}
 
       - name: Install the wheel
         run: |
@@ -190,6 +188,9 @@ jobs:
           python -c "import ipyvue; assert 'site-packages' in ipyvue.__file__, ipyvue.__file__"
           # the wheel replaced the ipyvue from PyPI
           python -c "from importlib.metadata import distribution as d; u = d('ipyvue').read_text('direct_url.json'); assert u and '.whl' in u, u"
+
+      - name: Install playwright browsers
+        run: playwright install --only-shell chromium
 
       - name: Run ui-tests
         # -n 4: the runner has 4 CPUs. -n auto counts physical cores (psutil is installed),
@@ -204,6 +205,22 @@ jobs:
           # a screenshot and the HTML of the page of each failed test, see tests/ui/conftest.py
           path: ui-test-failures
           if-no-files-found: ignore
+
+      - name: Wait for the build job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/wait-for-job.sh build
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: ipyvue-dist-${{ github.run_number }}
+          path: build-job
+
+      - name: Check that the build job built the same wheel and sdist
+        run: |
+          sha256sum dist/* build-job/dist/*
+          cmp dist/*.whl build-job/dist/*.whl
+          cmp dist/*.tar.gz build-job/dist/*.tar.gz
 
   release:
     if: startsWith(github.event.ref, 'refs/tags/v')
