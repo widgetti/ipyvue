@@ -2,7 +2,8 @@
 import { DOMWidgetModel } from '@jupyter-widgets/base';
 import Vue from 'vue';
 import httpVueLoader from './httpVueLoader';
-import {TemplateModel} from './Template';
+import { TemplateModel } from './Template';
+import { logFetchError } from './urlFetch';
 
 export class VueComponentModel extends DOMWidgetModel {
     defaults() {
@@ -83,7 +84,7 @@ export class VueComponentModel extends DOMWidgetModel {
                         this.trigger('change:component');
                     }
                 })
-                .catch(err => console.error(err));
+                .catch(logFetchError);
         };
         this.on('change:component_url', loadComponentUrl);
         loadComponentUrl();
