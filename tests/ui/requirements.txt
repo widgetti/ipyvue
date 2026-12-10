@@ -1,0 +1,6 @@
+# What the ui-tests need besides ipyvue[test], see the ui-test job in
+# .github/workflows/unit.yml.
+solara[pytest]
+ipyvuetify>=3
+jupyter_server<2
+pytest-xdist
