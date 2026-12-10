@@ -49,7 +49,7 @@ Homepage = "https://github.com/widgetti/ipyvue"
 Issues = "https://github.com/widgetti/ipyvue/issues"
 
 [tool.hatch.version]
-# bump2version keeps this and js/package.json the same, see .bumpversion.cfg
+# release.sh keeps this and js/package.json the same
 path = "ipyvue/_version.py"
 
 [tool.hatch.build.hooks.jupyter-builder]
