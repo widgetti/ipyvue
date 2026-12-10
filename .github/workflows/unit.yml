@@ -145,6 +145,9 @@ jobs:
           - hosts: jupyter
             select: voila or jupyter_lab or jupyter_notebook
     name: ui-test (${{ matrix.hosts }})
+    env:
+      # compile while the build job runs, not in the first tests
+      UV_COMPILE_BYTECODE: 1
     steps:
       - uses: actions/checkout@v7
         with:
@@ -165,6 +168,10 @@ jobs:
 
       - name: Install playwright browsers
         run: playwright install --only-shell chromium
+
+      - name: Warm up
+        # while the build job runs, so that the first tests don't start the servers cold
+        run: python .github/scripts/warm-up.py
 
       - name: Wait for the build job
         env:
@@ -187,7 +194,7 @@ jobs:
       - name: Run ui-tests
         # -n 4: the runner has 4 CPUs. -n auto counts physical cores (psutil is installed),
         # which can give 2, and more than 4 workers was slower and timed out.
-        run: pytest tests/ui/ -n 4 -k "${{ matrix.select }}"
+        run: pytest tests/ui/ -n 4 -k "${{ matrix.select }}" --durations=15
 
       - name: Upload Test artifacts
         if: always()
