@@ -25,7 +25,7 @@ jobs:
         run: uvx pre-commit run --all-files --show-diff-on-failure
 
   build:
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v7
 
@@ -131,7 +131,7 @@ jobs:
   ui-test:
     # Starts together with the build job, installs everything except the wheel, and
     # waits for the build job only before it installs the wheel.
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     permissions:
       contents: read
       # to see whether the build job finished
