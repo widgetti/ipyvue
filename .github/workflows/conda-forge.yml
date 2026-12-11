@@ -2,7 +2,8 @@ name: conda-forge
 
 # Called by the release in unit.yml, after ipyvue is on PyPI.
 # The conda-forge bot only opens version PRs on the feedstock's main branch, which
-# follows 3.x. For a 1.x release, this opens the PR against the feedstock's v1.x branch.
+# follows 3.x. For a 1.x release, this opens the PR against the feedstock's v1.x branch,
+# rerendered and labeled automerge, so conda-forge merges it once its checks pass.
 on:
   workflow_call:
     secrets:
@@ -44,6 +45,10 @@ jobs:
           echo "ipyvue $version did not show up on PyPI within 30 minutes"
           exit 1
 
+      - uses: prefix-dev/setup-pixi@v0.11.3
+        with:
+          run-install: false
+
       - name: Open a PR on the feedstock
         env:
           GH_TOKEN: ${{ secrets.CONDA_FORGE_FEEDSTOCK_TOKEN }}
@@ -52,16 +57,18 @@ jobs:
           read -r login id <<< "$user"
           head="ipyvue-$VERSION"
 
-          # On a rerun, leave an existing PR alone: its branch may have commits from the
-          # rerender bot or a maintainer.
+          # On a rerun, leave an existing PR alone: its branch may have commits from a maintainer.
           pr=$(gh api "repos/$FEEDSTOCK/pulls?head=$login:$head&base=$FEEDSTOCK_BRANCH&state=open" --jq '.[0].html_url // ""')
           if [ -n "$pr" ]; then
             echo "There is already a PR: $pr"
             exit 0
           fi
 
-          git clone --branch "$FEEDSTOCK_BRANCH" "https://github.com/$FEEDSTOCK.git" feedstock
-          cd feedstock
+          # conda-smithy takes the feedstock name from the directory name.
+          git clone --branch "$FEEDSTOCK_BRANCH" "https://github.com/$FEEDSTOCK.git" ipyvue-feedstock
+          cd ipyvue-feedstock
+          git config user.name "$login"
+          git config user.email "$id+$login@users.noreply.github.com"
           current=$(sed -nE 's/^\{% set version = "([^"]*)" %\}$/\1/p' recipe/meta.yaml)
           if [ "$(printf '%s\n' "$current" "$VERSION" | sort -V | tail -n1)" = "$current" ]; then
             echo "The $FEEDSTOCK_BRANCH branch is already at $current, nothing to do for $VERSION"
@@ -77,21 +84,19 @@ jobs:
             exit 1
           fi
           git diff
-          git -c user.name="$login" -c user.email="$id+$login@users.noreply.github.com" \
-            commit -am "ipyvue v$VERSION"
+          git commit -am "ipyvue v$VERSION"
+          # Rerenders and admin migrations of conda-forge only land on the feedstock's main
+          # branch, so rerender here to keep v1.x on the current CI setup and pinnings. Asking
+          # the bot to rerender would add a commit after the automerge label, which cancels it.
+          pixi exec -s conda-smithy conda-smithy rerender --commit auto
           # Keeps the token out of the command line.
           gh auth setup-git
           # --force: a branch left over from an earlier run without a PR has nothing to keep.
           git push --force "https://github.com/$login/ipyvue-feedstock.git" "HEAD:refs/heads/$head"
 
-          pr=$(gh pr create -R "$FEEDSTOCK" --base "$FEEDSTOCK_BRANCH" --head "$login:$head" \
+          gh pr create -R "$FEEDSTOCK" --base "$FEEDSTOCK_BRANCH" --head "$login:$head" \
+            --label automerge \
             --title "ipyvue v$VERSION ($FEEDSTOCK_BRANCH maintenance branch)" \
             --body "ipyvue $VERSION was released from the 1.x branch: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_REF_NAME
 
-          This PR was opened by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. The sha256 matches the sdist uploaded to PyPI.")
-          echo "$pr"
-
-          # Rerenders and admin migrations of conda-forge only land on the feedstock's main
-          # branch. Asking for a rerender here keeps v1.x on the current CI setup and pinnings;
-          # the bot pushes a commit to this PR, or replies that nothing changed.
-          gh pr comment "$pr" --body "@conda-forge-admin, please rerender"
+          This PR was opened by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. The sha256 matches the sdist uploaded to PyPI. The PR is labeled automerge, so it is merged once its checks pass."
