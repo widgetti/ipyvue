@@ -122,52 +122,74 @@ export class VueComponentModel extends DOMWidgetModel {
 
         const name = this.get('name');
 
+        /* With only component_url there is no source yet. Pass a pending
+         * promise into defineAsyncComponent so Vue mounts it in place when
+         * the first fetch ends, without rebuilding templates that use it. */
+        let resolveSource = null;
+        let pendingSource = !this.get('component') && this.get('component_url')
+            ? new Promise((resolve) => { resolveSource = resolve; }) : null;
+
         const compileComponent = () => {
-            this.compiledComponent = getAsyncComponent(this.getComponent(), {}, {
+            this.compiledComponent = getAsyncComponent(pendingSource || this.getComponent(), {}, {
                 styleOwnerKey: `component-${this.model_id}`,
                 sourceURL: this.get('source_url') || `ipyvue-component-${this.model_id}.vue`,
             });
         };
 
+        const refreshAffectedTemplates = async () => {
+            const models = await Promise.all(Object.values(widget_manager._models));
+            const componentModels = models
+                .filter(model => model instanceof VueComponentModel);
+
+            const affectedComponents = [];
+
+            function find_usage(searchName) {
+                affectedComponents.push(searchName);
+                componentModels
+                    .filter(model => usesTag(model.getComponent(), searchName))
+                    .forEach((model) => {
+                        const cname = model.get('name');
+                        if (!affectedComponents.includes(cname)) {
+                            find_usage(cname);
+                        }
+                    });
+            }
+
+            find_usage(name);
+
+            refreshTemplates(widget_manager, (model, templateModel) => affectedComponents
+                .some(cname => usesTag(
+                    templateModel.getTemplate ? templateModel.getTemplate() : templateModel.get('template'),
+                    cname,
+                )));
+        };
+
         compileComponent();
 
         apps.forEach(app => registerComponentModel(app, this));
+        if (pendingSource) {
+            /* refresh templates (and nested SFCs) that rendered this tag before registration */
+            refreshAffectedTemplates();
+        }
         this.on('change:component', () => {
+            if (pendingSource) {
+                /* first source: the pending async component takes it in place */
+                resolveSource(this.getComponent());
+                pendingSource = null;
+                return;
+            }
             compileComponent();
             apps.forEach(app => registerComponentModel(app, this));
-
-            (async () => {
-                const models = await Promise.all(Object.values(widget_manager._models));
-                const componentModels = models
-                    .filter(model => model instanceof VueComponentModel);
-
-                const affectedComponents = [];
-
-                function find_usage(searchName) {
-                    affectedComponents.push(searchName);
-                    componentModels
-                        .filter(model => usesTag(model.getComponent(), searchName))
-                        .forEach((model) => {
-                            const cname = model.get('name');
-                            if (!affectedComponents.includes(cname)) {
-                                find_usage(cname);
-                            }
-                        });
-                }
-
-                find_usage(name);
-
-                refreshTemplates(widget_manager, (model, templateModel) => affectedComponents
-                    .some(cname => usesTag(
-                        templateModel.getTemplate ? templateModel.getTemplate() : templateModel.get('template'),
-                        cname,
-                    )));
-            })();
+            refreshAffectedTemplates();
         });
         this.on('change:source_url', () => {
             compileComponent();
             apps.forEach(app => registerComponentModel(app, this));
         });
+        /* Fetch component_url into _urlComponent instead of the synced
+         * `component` trait. trigger('change:component') is a local Backbone
+         * event only (does not call save_changes() or message the backend); it
+         * recompiles the Vue component and refreshes templates that use it. */
         const loadComponentUrl = () => {
             const url = this.get('component_url');
             const hadUrl = this._urlComponent != null;
@@ -181,7 +203,9 @@ export class VueComponentModel extends DOMWidgetModel {
                 .then((text) => {
                     if (this.get('component_url') === url) {
                         this._urlComponent = text;
-                        this.trigger('change:component');
+                        if (!this.get('component')) {
+                            this.trigger('change:component');
+                        }
                     }
                 })
                 .catch(logFetchError);

@@ -30,7 +30,8 @@ function loadSfcCompiler(sourceURL) {
 
 export async function compileSfc(sfcStr, mixin, options = {}) {
     const sfcCompiler = await loadSfcCompiler(options.sourceURL || options.filename);
-    return sfcCompiler.compileSfc(sfcStr, mixin, options);
+    /* sfcStr can be a promise of the source, see VueComponentModel */
+    return sfcCompiler.compileSfc(await sfcStr, mixin, options);
 }
 
 export function getAsyncComponent(sfcStr, mixin, options = {}) {
