@@ -2,6 +2,7 @@
 import {
     WidgetModel,
 } from '@jupyter-widgets/base';
+import { logFetchError } from './urlFetch';
 
 export
 class TemplateModel extends WidgetModel {
@@ -30,6 +31,13 @@ class TemplateModel extends WidgetModel {
         return template != null ? template : this._urlTemplate;
     }
 
+    /**
+     * Fetch template_url into _urlTemplate instead of setting the synced
+     * `template` trait (which would risk syncing the source back to Python).
+     * trigger('change:template') is a local Backbone event only: it does not
+     * call save_changes() or send anything to the backend, it only wakes the
+     * frontend VueTemplateRenderer listeners to re-render with getTemplate().
+     */
     loadTemplateUrl() {
         const url = this.get('template_url');
         const hadUrl = this._urlTemplate != null;
@@ -46,7 +54,7 @@ class TemplateModel extends WidgetModel {
                     this.trigger('change:template');
                 }
             })
-            .catch(err => console.error(err));
+            .catch(logFetchError);
     }
 }
 
