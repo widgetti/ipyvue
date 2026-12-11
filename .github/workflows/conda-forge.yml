@@ -17,6 +17,10 @@ permissions: {}
 jobs:
   feedstock-pr:
     runs-on: ubuntu-24.04
+    defaults:
+      run:
+        # Also sets pipefail, unlike the implicit default shell.
+        shell: bash
     env:
       FEEDSTOCK: conda-forge/ipyvue-feedstock
       FEEDSTOCK_BRANCH: v1.x
@@ -45,30 +49,28 @@ jobs:
           echo "ipyvue $version did not show up on PyPI within 30 minutes"
           exit 1
 
-      - uses: prefix-dev/setup-pixi@v0.11.3
-        with:
-          run-install: false
-
-      - name: Open a PR on the feedstock
+      - name: Check for an existing PR
         env:
           GH_TOKEN: ${{ secrets.CONDA_FORGE_FEEDSTOCK_TOKEN }}
         run: |
           user=$(gh api user --jq '"\(.login) \(.id)"')
           read -r login id <<< "$user"
-          head="ipyvue-$VERSION"
-
           # On a rerun, leave an existing PR alone: its branch may have commits from a maintainer.
-          pr=$(gh api "repos/$FEEDSTOCK/pulls?head=$login:$head&base=$FEEDSTOCK_BRANCH&state=open" --jq '.[0].html_url // ""')
+          pr=$(gh api "repos/$FEEDSTOCK/pulls?head=$login:ipyvue-$VERSION&base=$FEEDSTOCK_BRANCH&state=open" --jq '.[0].html_url // ""')
           if [ -n "$pr" ]; then
             echo "There is already a PR: $pr"
             exit 0
           fi
+          echo "LOGIN=$login" >> "$GITHUB_ENV"
+          echo "USER_ID=$id" >> "$GITHUB_ENV"
 
+      # The steps that run code from the feedstock or conda-forge don't get the token.
+      - name: Update the recipe
+        if: env.LOGIN != ''
+        run: |
           # conda-smithy takes the feedstock name from the directory name.
           git clone --branch "$FEEDSTOCK_BRANCH" "https://github.com/$FEEDSTOCK.git" ipyvue-feedstock
           cd ipyvue-feedstock
-          git config user.name "$login"
-          git config user.email "$id+$login@users.noreply.github.com"
           current=$(sed -nE 's/^\{% set version = "([^"]*)" %\}$/\1/p' recipe/meta.yaml)
           if [ "$(printf '%s\n' "$current" "$VERSION" | sort -V | tail -n1)" = "$current" ]; then
             echo "The $FEEDSTOCK_BRANCH branch is already at $current, nothing to do for $VERSION"
@@ -84,17 +86,36 @@ jobs:
             exit 1
           fi
           git diff
+          git config user.name "$LOGIN"
+          git config user.email "$USER_ID+$LOGIN@users.noreply.github.com"
           git commit -am "ipyvue v$VERSION"
-          # Rerenders and admin migrations of conda-forge only land on the feedstock's main
-          # branch, so rerender here to keep v1.x on the current CI setup and pinnings. Asking
-          # the bot to rerender would add a commit after the automerge label, which cancels it.
-          pixi exec -s conda-smithy conda-smithy rerender --commit auto
+          echo "UPDATED=true" >> "$GITHUB_ENV"
+
+      - uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+        if: env.UPDATED == 'true'
+        with:
+          run-install: false
+
+      - name: Rerender
+        # Rerenders and admin migrations of conda-forge only land on the feedstock's main
+        # branch, so rerender here to keep v1.x on the current CI setup and pinnings. Asking
+        # the bot to rerender would add a commit after the automerge label, which cancels it.
+        if: env.UPDATED == 'true'
+        working-directory: ipyvue-feedstock
+        run: pixi exec conda-smithy rerender --commit auto
+
+      - name: Open a PR on the feedstock
+        if: env.UPDATED == 'true'
+        working-directory: ipyvue-feedstock
+        env:
+          GH_TOKEN: ${{ secrets.CONDA_FORGE_FEEDSTOCK_TOKEN }}
+        run: |
+          head="ipyvue-$VERSION"
           # Keeps the token out of the command line.
           gh auth setup-git
           # --force: a branch left over from an earlier run without a PR has nothing to keep.
-          git push --force "https://github.com/$login/ipyvue-feedstock.git" "HEAD:refs/heads/$head"
-
-          gh pr create -R "$FEEDSTOCK" --base "$FEEDSTOCK_BRANCH" --head "$login:$head" \
+          git push --force "https://github.com/$LOGIN/ipyvue-feedstock.git" "HEAD:refs/heads/$head"
+          gh pr create -R "$FEEDSTOCK" --base "$FEEDSTOCK_BRANCH" --head "$LOGIN:$head" \
             --label automerge \
             --title "ipyvue v$VERSION ($FEEDSTOCK_BRANCH maintenance branch)" \
             --body "ipyvue $VERSION was released from the 1.x branch: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_REF_NAME
