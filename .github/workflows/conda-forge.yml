@@ -1,0 +1,97 @@
+name: conda-forge
+
+# Called by the release in unit.yml, after ipyvue is on PyPI.
+# The conda-forge bot only opens version PRs on the feedstock's main branch, which
+# follows 3.x. For a 1.x release, this opens the PR against the feedstock's v1.x branch.
+on:
+  workflow_call:
+    secrets:
+      CONDA_FORGE_FEEDSTOCK_TOKEN:
+        # Classic token of a feedstock maintainer, scopes public_repo and workflow.
+        # The PR comes from that account's fork of the feedstock.
+        required: true
+
+permissions: {}
+
+jobs:
+  feedstock-pr:
+    runs-on: ubuntu-24.04
+    env:
+      FEEDSTOCK: conda-forge/ipyvue-feedstock
+      FEEDSTOCK_BRANCH: v1.x
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ipyvue-dist-${{ github.run_number }}
+
+      - name: Wait for the sdist on PyPI
+        # twine has uploaded it, but the download URL in the recipe can lag behind.
+        run: |
+          sdist=(dist/ipyvue-*.tar.gz)
+          version=$(basename "${sdist[0]}" .tar.gz)
+          version=${version#ipyvue-}
+          sha256=$(sha256sum "${sdist[0]}" | cut -d' ' -f1)
+          url="https://files.pythonhosted.org/packages/source/i/ipyvue/ipyvue-${version}.tar.gz"
+          for attempt in $(seq 60); do
+            if curl -sfL --max-time 120 -o pypi.tar.gz "$url" && [ "$(sha256sum pypi.tar.gz | cut -d' ' -f1)" = "$sha256" ]; then
+              echo "VERSION=$version" >> "$GITHUB_ENV"
+              echo "SHA256=$sha256" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            echo "ipyvue $version is not on PyPI yet (attempt $attempt)"
+            sleep 30
+          done
+          echo "ipyvue $version did not show up on PyPI within 30 minutes"
+          exit 1
+
+      - name: Open a PR on the feedstock
+        env:
+          GH_TOKEN: ${{ secrets.CONDA_FORGE_FEEDSTOCK_TOKEN }}
+        run: |
+          user=$(gh api user --jq '"\(.login) \(.id)"')
+          read -r login id <<< "$user"
+          head="ipyvue-$VERSION"
+
+          # On a rerun, leave an existing PR alone: its branch may have commits from the
+          # rerender bot or a maintainer.
+          pr=$(gh api "repos/$FEEDSTOCK/pulls?head=$login:$head&base=$FEEDSTOCK_BRANCH&state=open" --jq '.[0].html_url // ""')
+          if [ -n "$pr" ]; then
+            echo "There is already a PR: $pr"
+            exit 0
+          fi
+
+          git clone --branch "$FEEDSTOCK_BRANCH" "https://github.com/$FEEDSTOCK.git" feedstock
+          cd feedstock
+          current=$(sed -nE 's/^\{% set version = "([^"]*)" %\}$/\1/p' recipe/meta.yaml)
+          if [ "$(printf '%s\n' "$current" "$VERSION" | sort -V | tail -n1)" = "$current" ]; then
+            echo "The $FEEDSTOCK_BRANCH branch is already at $current, nothing to do for $VERSION"
+            exit 0
+          fi
+          sed -i -E \
+            -e "s/^\{% set version = \"[^\"]*\" %\}$/{% set version = \"$VERSION\" %}/" \
+            -e "s/^(\s*sha256:) [0-9a-f]{64}$/\1 $SHA256/" \
+            -e "s/^(\s*number:) [0-9]+$/\1 0/" \
+            recipe/meta.yaml
+          if ! grep -qxF "{% set version = \"$VERSION\" %}" recipe/meta.yaml || ! grep -qE "^\s*sha256: $SHA256$" recipe/meta.yaml; then
+            echo "recipe/meta.yaml no longer has the expected version and sha256 lines"
+            exit 1
+          fi
+          git diff
+          git -c user.name="$login" -c user.email="$id+$login@users.noreply.github.com" \
+            commit -am "ipyvue v$VERSION"
+          # Keeps the token out of the command line.
+          gh auth setup-git
+          # --force: a branch left over from an earlier run without a PR has nothing to keep.
+          git push --force "https://github.com/$login/ipyvue-feedstock.git" "HEAD:refs/heads/$head"
+
+          pr=$(gh pr create -R "$FEEDSTOCK" --base "$FEEDSTOCK_BRANCH" --head "$login:$head" \
+            --title "ipyvue v$VERSION ($FEEDSTOCK_BRANCH maintenance branch)" \
+            --body "ipyvue $VERSION was released from the 1.x branch: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_REF_NAME
+
+          This PR was opened by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. The sha256 matches the sdist uploaded to PyPI.")
+          echo "$pr"
+
+          # Rerenders and admin migrations of conda-forge only land on the feedstock's main
+          # branch. Asking for a rerender here keeps v1.x on the current CI setup and pinnings;
+          # the bot pushes a commit to this PR, or replies that nothing changed.
+          gh pr comment "$pr" --body "@conda-forge-admin, please rerender"

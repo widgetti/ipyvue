@@ -208,3 +208,10 @@ jobs:
         run: |
           cd js
           npm publish --tag "$NPM_TAG" --access public *.tgz
+
+  conda-forge:
+    if: startsWith(github.ref, 'refs/tags/v1.')
+    needs: [release]
+    uses: ./.github/workflows/conda-forge.yml
+    secrets:
+      CONDA_FORGE_FEEDSTOCK_TOKEN: ${{ secrets.CONDA_FORGE_FEEDSTOCK_TOKEN }}
