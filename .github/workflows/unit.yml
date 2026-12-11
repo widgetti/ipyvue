@@ -222,6 +222,11 @@ jobs:
         with:
           node-version: "24"
 
+      - name: Check that the tag is the version
+        run: |
+          version=$(tar xzf js/*.tgz -O package/package.json | node -p "JSON.parse(require('fs').readFileSync(0)).version")
+          if [[ $GITHUB_REF_NAME != "v$version" ]]; then echo "The tag $GITHUB_REF_NAME is not v$version"; exit 1; fi
+
       - name: Publish the Python package
         uses: pypa/gh-action-pypi-publish@v1.14.3
         with:

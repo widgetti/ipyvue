@@ -2,6 +2,7 @@
 requires = [
     "hatchling>=1.27",
     "hatch-jupyter-builder>=0.9.1",
+    "hatch-nodejs-version>=0.3.2",
     # jupyter-builder needs Python >= 3.10. It only runs when building from a git
     # checkout; the sdist has the built extensions, so a build from the sdist skips npm.
     "jupyter-builder>=1.0.0; python_version >= '3.10'",
@@ -49,8 +50,10 @@ Homepage = "https://github.com/widgetti/ipyvue"
 Issues = "https://github.com/widgetti/ipyvue/issues"
 
 [tool.hatch.version]
-# bump2version keeps this and js/package.json the same, see .bumpversion.cfg
-path = "ipyvue/_version.py"
+# The version is only in js/package.json. hatch-nodejs-version gives it in Python's
+# notation: 3.3.0a1 for 3.3.0-alpha.1. See also ipyvue/_version.py.
+source = "nodejs"
+path = "js/package.json"
 
 [tool.hatch.build.hooks.jupyter-builder]
 build-function = "hatch_jupyter_builder.npm_builder"
