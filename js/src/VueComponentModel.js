@@ -42,41 +42,64 @@ export class VueComponentModel extends DOMWidgetModel {
         const [, { widget_manager }] = args;
 
         const name = this.get('name');
-        Vue.component(name, httpVueLoader(this.getComponent()));
-        this.on('change:component', () => {
+        const refreshAffectedTemplates = async () => {
+            const models = await Promise.all(Object.values(widget_manager._models));
+            const componentModels = models
+                .filter(model => model instanceof VueComponentModel);
+
+            const affectedComponents = [];
+
+            function find_usage(searchName) {
+                affectedComponents.push(searchName);
+                const matcher = tagRegex(searchName);
+                componentModels
+                    .filter(model => matcher.test(model.getComponent()))
+                    .forEach((model) => {
+                        const cname = model.get('name');
+                        if (!affectedComponents.includes(cname)) {
+                            find_usage(cname);
+                        }
+                    });
+            }
+
+            find_usage(name);
+
+            const affectedMatchers = affectedComponents.map(tagRegex);
+            const affectedTemplateModels = models
+                .filter(model => model instanceof TemplateModel
+                    && model.getTemplate()
+                    && affectedMatchers.some(matcher => matcher.test(model.getTemplate())));
+
+            affectedTemplateModels.forEach(model => model.trigger('change:template'));
+        };
+
+        /* With only component_url there is no source yet. Register an async
+         * component that waits for it: Vue mounts it in place when the first
+         * fetch ends, so templates using it are not destroyed and rebuilt. */
+        let resolveSource = null;
+        if (!this.get('component') && this.get('component_url')) {
+            const source = new Promise((resolve) => { resolveSource = resolve; });
+            Vue.component(name, () => source.then(text => httpVueLoader(text)()));
+            /* refresh templates (and nested SFCs) that rendered this tag before registration */
+            refreshAffectedTemplates();
+        } else {
             Vue.component(name, httpVueLoader(this.getComponent()));
-
-            (async () => {
-                const models = await Promise.all(Object.values(widget_manager._models));
-                const componentModels = models
-                    .filter(model => model instanceof VueComponentModel);
-
-                const affectedComponents = [];
-
-                function find_usage(searchName) {
-                    affectedComponents.push(searchName);
-                    const matcher = tagRegex(searchName);
-                    componentModels
-                        .filter(model => matcher.test(model.getComponent()))
-                        .forEach((model) => {
-                            const cname = model.get('name');
-                            if (!affectedComponents.includes(cname)) {
-                                find_usage(cname);
-                            }
-                        });
-                }
-
-                find_usage(name);
-
-                const affectedMatchers = affectedComponents.map(tagRegex);
-                const affectedTemplateModels = models
-                    .filter(model => model instanceof TemplateModel
-                        && model.getTemplate()
-                        && affectedMatchers.some(matcher => matcher.test(model.getTemplate())));
-
-                affectedTemplateModels.forEach(model => model.trigger('change:template'));
-            })();
+        }
+        this.on('change:component', () => {
+            if (resolveSource) {
+                /* first source: the pending async component takes it in place */
+                resolveSource(this.getComponent());
+                resolveSource = null;
+                return;
+            }
+            Vue.component(name, httpVueLoader(this.getComponent()));
+            refreshAffectedTemplates();
         });
+
+        /* Fetch component_url into _urlComponent instead of the synced
+         * `component` trait. trigger('change:component') is a local Backbone
+         * event only (does not call save_changes() or message the backend); it
+         * re-registers the Vue component and refreshes templates that use it. */
         const loadComponentUrl = () => {
             const url = this.get('component_url');
             const hadUrl = this._urlComponent != null;
@@ -90,7 +113,9 @@ export class VueComponentModel extends DOMWidgetModel {
                 .then((text) => {
                     if (this.get('component_url') === url) {
                         this._urlComponent = text;
-                        this.trigger('change:component');
+                        if (!this.get('component')) {
+                            this.trigger('change:component');
+                        }
                     }
                 })
                 .catch(logFetchError);
