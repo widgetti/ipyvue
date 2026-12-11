@@ -5,6 +5,7 @@ import { VueTemplateModel } from './VueTemplateModel';
 import { jupyterWidgetComponent } from './VueTemplateRenderer';
 import {getAsyncComponent} from "./esmVueTemplate";
 import { version } from './version';
+import { logFetchError } from './urlFetch';
 
 const apps = new Set();
 const appsWithBaseComponents = new WeakSet();
@@ -183,7 +184,7 @@ export class VueComponentModel extends DOMWidgetModel {
                         this.trigger('change:component');
                     }
                 })
-                .catch(err => console.error(err));
+                .catch(logFetchError);
         };
         this.on('change:component_url', loadComponentUrl);
         loadComponentUrl();
