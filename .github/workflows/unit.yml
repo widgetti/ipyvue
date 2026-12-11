@@ -236,3 +236,15 @@ jobs:
           if [[ $version == *-* ]]; then tag=next; else tag=latest; fi
           echo "Publishing jupyter-vue $version with tag $tag"
           npm publish --tag "$tag" --access public *.tgz
+
+  conda-forge:
+    # Opens the version PR on the feedstock within minutes and labels it automerge, instead
+    # of waiting hours for the conda-forge bot. The 1.x branch has the workflow for both.
+    if: startsWith(github.event.ref, 'refs/tags/v')
+    needs: [release]
+    uses: widgetti/ipyvue/.github/workflows/conda-forge.yml@1.x
+    with:
+      artifact: ipyvue-dist-${{ github.run_number }}
+      feedstock-branch: main
+    secrets:
+      CONDA_FORGE_FEEDSTOCK_TOKEN: ${{ secrets.CONDA_FORGE_FEEDSTOCK_TOKEN }}
