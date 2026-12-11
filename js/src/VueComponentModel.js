@@ -5,6 +5,17 @@ import httpVueLoader from './httpVueLoader';
 import { TemplateModel } from './Template';
 import { logFetchError } from './urlFetch';
 
+/* the same kebab-case form as Vue's hyphenate */
+function toKebab(value) {
+    return value.replace(/\B([A-Z])/g, '-$1').toLowerCase();
+}
+
+function tagRegex(searchName) {
+    const kebab = toKebab(searchName);
+    const names = kebab !== searchName.toLowerCase() ? `${searchName}|${kebab}` : searchName;
+    return new RegExp(`<(?:${names})(?=[\\s/>])`, 'i');
+}
+
 export class VueComponentModel extends DOMWidgetModel {
     defaults() {
         return {
@@ -42,14 +53,11 @@ export class VueComponentModel extends DOMWidgetModel {
 
                 const affectedComponents = [];
 
-                function re(searchName) {
-                    return new RegExp(`\\<${searchName}[ />\n]`, 'g');
-                }
-
                 function find_usage(searchName) {
                     affectedComponents.push(searchName);
+                    const matcher = tagRegex(searchName);
                     componentModels
-                        .filter(model => model.getComponent().match(re(searchName)))
+                        .filter(model => matcher.test(model.getComponent()))
                         .forEach((model) => {
                             const cname = model.get('name');
                             if (!affectedComponents.includes(cname)) {
@@ -60,10 +68,11 @@ export class VueComponentModel extends DOMWidgetModel {
 
                 find_usage(name);
 
+                const affectedMatchers = affectedComponents.map(tagRegex);
                 const affectedTemplateModels = models
                     .filter(model => model instanceof TemplateModel
                         && model.getTemplate()
-                        && affectedComponents.some(cname => model.getTemplate().match(re(cname))));
+                        && affectedMatchers.some(matcher => matcher.test(model.getTemplate())));
 
                 affectedTemplateModels.forEach(model => model.trigger('change:template'));
             })();
