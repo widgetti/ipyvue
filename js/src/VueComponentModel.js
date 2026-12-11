@@ -51,7 +51,7 @@ function pascalCase(name) {
 /* Vue resolves a tag in kebab or Pascal case, whichever way it was registered. */
 export function usesTag(template, name) {
     const names = [...new Set([name, kebabCase(name), pascalCase(name)])].join('|');
-    return typeof template === 'string' && new RegExp(`\\<(${names})[ />\n]`).test(template);
+    return typeof template === 'string' && new RegExp(`<(${names})[\\s/>]`).test(template);
 }
 
 /* Re-renders every template that isAffected(model, templateModel) selects,
