@@ -1,2 +1,2 @@
-__version__ = "3.2.1"
-semver = "3.2.1"
+__version__ = "3.2.2"
+semver = "3.2.2"
