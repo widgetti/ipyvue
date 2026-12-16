@@ -233,6 +233,23 @@ jobs:
           # A pre-release (a version like 3.2.0-alpha.1) goes to the next tag, so that
           # npm install jupyter-vue keeps getting the latest stable version.
           version=$(tar xzf *.tgz -O package/package.json | node -p "JSON.parse(require('fs').readFileSync(0)).version")
+          # npm refuses an existing version, which would fail a rerun of this job.
+          if curl -sf -o /dev/null "https://registry.npmjs.org/jupyter-vue/$version"; then
+            echo "jupyter-vue $version is already on npm"
+            exit 0
+          fi
           if [[ $version == *-* ]]; then tag=next; else tag=latest; fi
           echo "Publishing jupyter-vue $version with tag $tag"
           npm publish --tag "$tag" --access public *.tgz
+
+  conda-forge:
+    # Opens the version PR on the feedstock within minutes and labels it automerge, instead
+    # of waiting hours for the conda-forge bot. The 1.x branch has the workflow for both.
+    if: startsWith(github.event.ref, 'refs/tags/v')
+    needs: [release]
+    uses: widgetti/ipyvue/.github/workflows/conda-forge.yml@1.x
+    with:
+      artifact: ipyvue-dist-${{ github.run_number }}
+      feedstock-branch: main
+    secrets:
+      CONDA_FORGE_FEEDSTOCK_TOKEN: ${{ secrets.CONDA_FORGE_FEEDSTOCK_TOKEN }}
