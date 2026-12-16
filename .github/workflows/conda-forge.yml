@@ -1,11 +1,25 @@
 name: conda-forge
 
-# Called by the release in unit.yml, after ipyvue is on PyPI.
-# The conda-forge bot only opens version PRs on the feedstock's main branch, which
-# follows 3.x. For a 1.x release, this opens the PR against the feedstock's v1.x branch,
-# rerendered and labeled automerge, so conda-forge merges it once its checks pass.
+# Called after a release to PyPI. Opens a PR that updates the version on a branch of the
+# conda-forge feedstock, rerendered and labeled automerge, so conda-forge merges it once
+# its checks pass. The conda-forge bot only does this hours later, and only for the main
+# branch of the feedstock.
+#
+# The releases of both 1.x and master use the workflow of the 1.x branch. It needs a
+# feedstock with the version and one sha256 in recipe/meta.yaml.
+#
+# Failed jobs can be rerun: an existing PR gets at most its missing label.
 on:
   workflow_call:
+    inputs:
+      artifact:
+        description: Name of the artifact of this run with the sdist in dist/.
+        required: true
+        type: string
+      feedstock-branch:
+        description: Branch of the feedstock to open the PR against, such as main or v1.x.
+        required: true
+        type: string
     secrets:
       CONDA_FORGE_FEEDSTOCK_TOKEN:
         # Classic token of a feedstock maintainer, scopes public_repo and workflow.
@@ -14,110 +28,204 @@ on:
 
 permissions: {}
 
+defaults:
+  run:
+    # Also sets pipefail, unlike the implicit default shell.
+    shell: bash
+
+env:
+  FEEDSTOCK_BRANCH: ${{ inputs.feedstock-branch }}
+
 jobs:
-  feedstock-pr:
+  # Rerendering runs code from conda-forge, so it has a runner without the token.
+  prepare:
     runs-on: ubuntu-24.04
-    defaults:
-      run:
-        # Also sets pipefail, unlike the implicit default shell.
-        shell: bash
-    env:
-      FEEDSTOCK: conda-forge/ipyvue-feedstock
-      FEEDSTOCK_BRANCH: v1.x
+    outputs:
+      # Empty for a pre-release, which skips the publish job.
+      version: ${{ steps.sdist.outputs.version }}
+      package: ${{ steps.sdist.outputs.package }}
+      sha256: ${{ steps.sdist.outputs.sha256 }}
+      patch: feedstock-patch-${{ github.run_attempt }}
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: ipyvue-dist-${{ github.run_number }}
+          name: ${{ inputs.artifact }}
 
       - name: Wait for the sdist on PyPI
-        # twine has uploaded it, but the download URL in the recipe can lag behind.
+        id: sdist
+        # It has been uploaded, but the download URL in the recipe can lag behind.
+        timeout-minutes: 30
         run: |
-          sdist=(dist/ipyvue-*.tar.gz)
-          version=$(basename "${sdist[0]}" .tar.gz)
-          version=${version#ipyvue-}
-          sha256=$(sha256sum "${sdist[0]}" | cut -d' ' -f1)
-          url="https://files.pythonhosted.org/packages/source/i/ipyvue/ipyvue-${version}.tar.gz"
-          for attempt in $(seq 60); do
-            if curl -sfL --max-time 120 -o pypi.tar.gz "$url" && [ "$(sha256sum pypi.tar.gz | cut -d' ' -f1)" = "$sha256" ]; then
-              echo "VERSION=$version" >> "$GITHUB_ENV"
-              echo "SHA256=$sha256" >> "$GITHUB_ENV"
-              exit 0
-            fi
-            echo "ipyvue $version is not on PyPI yet (attempt $attempt)"
+          sdists=(dist/*.tar.gz)
+          if [ "${#sdists[@]}" -ne 1 ] || [ ! -f "${sdists[0]}" ]; then
+            echo "::error::Expected one sdist in dist/, found: ${sdists[*]}"
+            exit 1
+          fi
+          filename=$(basename "${sdists[0]}")
+          # An sdist is named {normalized name}-{version}.tar.gz, without a - in either part.
+          name=${filename%.tar.gz}
+          version=${name##*-}
+          name=${name%-*}
+          # A pre-release, such as 3.3.0a1, stays off conda-forge.
+          if [[ ! $version =~ ^[0-9]+(\.[0-9]+)*(\.post[0-9]+)?$ ]]; then
+            echo "$name $version is a pre-release, no PR for it"
+            exit 0
+          fi
+          sha256=$(sha256sum "${sdists[0]}" | cut -d' ' -f1)
+          url="https://files.pythonhosted.org/packages/source/${name:0:1}/$name/$filename"
+          until curl -sfL --max-time 120 -o pypi.tar.gz "$url"; do
+            echo "$filename is not on PyPI yet"
             sleep 30
           done
-          echo "ipyvue $version did not show up on PyPI within 30 minutes"
-          exit 1
-
-      - name: Check for an existing PR
-        env:
-          GH_TOKEN: ${{ secrets.CONDA_FORGE_FEEDSTOCK_TOKEN }}
-        run: |
-          user=$(gh api user --jq '"\(.login) \(.id)"')
-          read -r login id <<< "$user"
-          # On a rerun, leave an existing PR alone: its branch may have commits from a maintainer.
-          pr=$(gh api "repos/$FEEDSTOCK/pulls?head=$login:ipyvue-$VERSION&base=$FEEDSTOCK_BRANCH&state=open" --jq '.[0].html_url // ""')
-          if [ -n "$pr" ]; then
-            echo "There is already a PR: $pr"
-            exit 0
+          if [ "$(sha256sum pypi.tar.gz | cut -d' ' -f1)" != "$sha256" ]; then
+            echo "::error::$filename on PyPI is not the one this run has built"
+            exit 1
           fi
-          echo "LOGIN=$login" >> "$GITHUB_ENV"
-          echo "USER_ID=$id" >> "$GITHUB_ENV"
+          {
+            # The normalized name has _ where the feedstock name has -.
+            echo "package=${name//_/-}"
+            echo "version=$version"
+            echo "sha256=$sha256"
+          } >> "$GITHUB_OUTPUT"
 
-      # The steps that run code from the feedstock or conda-forge don't get the token.
       - name: Update the recipe
-        if: env.LOGIN != ''
+        if: steps.sdist.outputs.version != ''
+        env:
+          PACKAGE: ${{ steps.sdist.outputs.package }}
+          VERSION: ${{ steps.sdist.outputs.version }}
+          SHA256: ${{ steps.sdist.outputs.sha256 }}
         run: |
           # conda-smithy takes the feedstock name from the directory name.
-          git clone --branch "$FEEDSTOCK_BRANCH" "https://github.com/$FEEDSTOCK.git" ipyvue-feedstock
-          cd ipyvue-feedstock
-          current=$(sed -nE 's/^\{% set version = "([^"]*)" %\}$/\1/p' recipe/meta.yaml)
-          if [ "$(printf '%s\n' "$current" "$VERSION" | sort -V | tail -n1)" = "$current" ]; then
-            echo "The $FEEDSTOCK_BRANCH branch is already at $current, nothing to do for $VERSION"
-            exit 0
-          fi
+          git clone --branch "$FEEDSTOCK_BRANCH" "https://github.com/conda-forge/$PACKAGE-feedstock.git"
+          cd "$PACKAGE-feedstock"
           sed -i -E \
             -e "s/^\{% set version = \"[^\"]*\" %\}$/{% set version = \"$VERSION\" %}/" \
             -e "s/^(\s*sha256:) [0-9a-f]{64}$/\1 $SHA256/" \
             -e "s/^(\s*number:) [0-9]+$/\1 0/" \
             recipe/meta.yaml
-          if ! grep -qxF "{% set version = \"$VERSION\" %}" recipe/meta.yaml || ! grep -qE "^\s*sha256: $SHA256$" recipe/meta.yaml; then
-            echo "recipe/meta.yaml no longer has the expected version and sha256 lines"
-            exit 1
-          fi
           git diff
-          git config user.name "$LOGIN"
-          git config user.email "$USER_ID+$LOGIN@users.noreply.github.com"
-          git commit -am "ipyvue v$VERSION"
-          echo "UPDATED=true" >> "$GITHUB_ENV"
+          # conda-smithy needs a clean checkout. The publish job makes the real commit.
+          git config user.name prepare
+          git config user.email prepare@localhost
+          git commit --allow-empty -am "$PACKAGE v$VERSION"
 
       - uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
-        if: env.UPDATED == 'true'
+        if: steps.sdist.outputs.version != ''
         with:
           run-install: false
 
       - name: Rerender
-        # Rerenders and admin migrations of conda-forge only land on the feedstock's main
-        # branch, so rerender here to keep v1.x on the current CI setup and pinnings. Asking
-        # the bot to rerender would add a commit after the automerge label, which cancels it.
-        if: env.UPDATED == 'true'
-        working-directory: ipyvue-feedstock
-        run: pixi exec conda-smithy rerender --commit auto
+        # conda-forge's own rerenders only land on the main branch of the feedstock, so a
+        # maintenance branch needs this to stay on the current CI setup and pinnings. Asking
+        # the bot for it would add a commit after the automerge label, which cancels it.
+        if: steps.sdist.outputs.version != ''
+        working-directory: ${{ steps.sdist.outputs.package }}-feedstock
+        run: |
+          pixi exec conda-smithy rerender --commit auto
+          git diff --binary "origin/$FEEDSTOCK_BRANCH" HEAD > ../feedstock.patch
+
+      - uses: actions/upload-artifact@v4
+        if: steps.sdist.outputs.version != ''
+        with:
+          name: feedstock-patch-${{ github.run_attempt }}
+          path: feedstock.patch
+          if-no-files-found: error
+
+  publish:
+    needs: [prepare]
+    if: needs.prepare.outputs.version != ''
+    runs-on: ubuntu-24.04
+    env:
+      PACKAGE: ${{ needs.prepare.outputs.package }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      SHA256: ${{ needs.prepare.outputs.sha256 }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.prepare.outputs.patch }}
+          path: patch
 
       - name: Open a PR on the feedstock
-        if: env.UPDATED == 'true'
-        working-directory: ipyvue-feedstock
         env:
           GH_TOKEN: ${{ secrets.CONDA_FORGE_FEEDSTOCK_TOKEN }}
         run: |
-          head="ipyvue-$VERSION"
+          feedstock="conda-forge/$PACKAGE-feedstock"
+          head="$PACKAGE-$VERSION"
+          user=$(gh api user --jq '"\(.login) \(.id)"')
+          read -r login id <<< "$user"
+
+          add_label() {
+            gh api --silent "repos/$feedstock/issues/$1/labels" -f "labels[]=automerge"
+          }
+
+          # On a rerun, the PR can be there without its label. Only add it when nobody has
+          # touched the PR since: not to a closed one, not after new commits (the body has
+          # the original one) or another base, and not when someone has removed the label.
+          pr=$(gh api "repos/$feedstock/pulls?head=$login:$head&state=all" \
+            --jq '.[0] // empty | "\(.number) \(.html_url) \(.state) \(.base.ref) \(.head.sha as $sha | .body // "" | contains($sha))"')
+          if [ -n "$pr" ]; then
+            read -r number url state base same_head <<< "$pr"
+            labeled=$(gh api --paginate "repos/$feedstock/issues/$number/events" \
+              --jq '.[] | select(.event == "labeled" and .label.name == "automerge") | .id')
+            if [ "$state $base $same_head" = "open $FEEDSTOCK_BRANCH true" ] && [ -z "$labeled" ]; then
+              add_label "$number"
+              echo "::notice::Added the missing automerge label to $url"
+            else
+              echo "::notice::There already is a PR, left as it is: $url"
+            fi
+            exit 0
+          fi
+
+          git clone --branch "$FEEDSTOCK_BRANCH" "https://github.com/$feedstock.git" feedstock
+          cd feedstock
+          recipe_version() {
+            git show "$1:recipe/meta.yaml" | sed -nE 's/^\{% set version = "([^"]*)" %\}$/\1/p'
+          }
+
+          current=$(recipe_version HEAD)
+          if [ "$(printf '%s\n' "$current" "$VERSION" | sort -V | tail -n1)" = "$current" ]; then
+            echo "::notice::$FEEDSTOCK_BRANCH is already at $current, nothing to do for $VERSION"
+            exit 0
+          fi
+
+          # The conda-forge bot can be first, when this runs long after the release.
+          others=$(gh api --paginate "repos/$feedstock/pulls?base=$FEEDSTOCK_BRANCH&state=open" \
+            --jq '.[] | "\(.number) \(.html_url)"')
+          while read -r number url; do
+            if [ -z "$number" ]; then continue; fi
+            git fetch -q origin "refs/pull/$number/head"
+            if [ "$(recipe_version FETCH_HEAD)" = "$VERSION" ]; then
+              echo "::warning::$url already updates to $VERSION, merge that one"
+              exit 0
+            fi
+          done <<< "$others"
+
+          if ! git apply --cached ../patch/feedstock.patch; then
+            echo "::error::$FEEDSTOCK_BRANCH has changed since the prepare job, rerun that job"
+            exit 1
+          fi
+          recipe=$(git show :recipe/meta.yaml)
+          if [ "$(recipe_version '')" != "$VERSION" ] || ! grep -qE "^\s*sha256: $SHA256$" <<< "$recipe"; then
+            echo "::error::recipe/meta.yaml does not have the expected version and sha256 lines"
+            exit 1
+          fi
+          git diff --cached --stat
+          git config user.name "$login"
+          git config user.email "$id+$login@users.noreply.github.com"
+          git commit -qm "$PACKAGE v$VERSION"
+
+          title="$PACKAGE v$VERSION"
+          if [ "$FEEDSTOCK_BRANCH" != main ]; then
+            title="$title ($FEEDSTOCK_BRANCH maintenance branch)"
+          fi
           # Keeps the token out of the command line.
           gh auth setup-git
-          # --force: a branch left over from an earlier run without a PR has nothing to keep.
-          git push --force "https://github.com/$LOGIN/ipyvue-feedstock.git" "HEAD:refs/heads/$head"
-          gh pr create -R "$FEEDSTOCK" --base "$FEEDSTOCK_BRANCH" --head "$LOGIN:$head" \
-            --label automerge \
-            --title "ipyvue v$VERSION ($FEEDSTOCK_BRANCH maintenance branch)" \
-            --body "ipyvue $VERSION was released from the 1.x branch: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_REF_NAME
+          # --force: there has been no PR, so a branch is left over from a failed attempt.
+          git push --force "https://github.com/$login/$PACKAGE-feedstock.git" "HEAD:refs/heads/$head"
+          url=$(gh pr create -R "$feedstock" --base "$FEEDSTOCK_BRANCH" --head "$login:$head" \
+            --title "$title" \
+            --body "$PACKAGE $VERSION was released: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_REF_NAME
 
-          This PR was opened by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. The sha256 matches the sdist uploaded to PyPI. The PR is labeled automerge, so it is merged once its checks pass."
+          This PR was opened by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID with commit $(git rev-parse HEAD). The sha256 matches the sdist on PyPI. With the automerge label, conda-forge merges it once its checks pass.")
+          add_label "${url##*/}"
+          echo "::notice::Opened $url"
