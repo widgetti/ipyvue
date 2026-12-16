@@ -207,6 +207,12 @@ jobs:
       - name: Publish the NPM package
         run: |
           cd js
+          version=$(tar xzf ./*.tgz -O package/package.json | node -p "JSON.parse(require('fs').readFileSync(0)).version")
+          # npm refuses an existing version, which would fail a rerun of this job.
+          if curl -sf -o /dev/null "https://registry.npmjs.org/jupyter-vue/$version"; then
+            echo "jupyter-vue $version is already on npm"
+            exit 0
+          fi
           npm publish --tag "$NPM_TAG" --access public *.tgz
 
   conda-forge:
