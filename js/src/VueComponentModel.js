@@ -3,7 +3,7 @@ import { DOMWidgetModel } from '@jupyter-widgets/base';
 import Vue from 'vue';
 import httpVueLoader from './httpVueLoader';
 import { TemplateModel } from './Template';
-import { logFetchError } from './urlFetch';
+import { fetchText, logFetchError } from './urlFetch';
 
 /* the same kebab-case form as Vue's hyphenate */
 function toKebab(value) {
@@ -38,6 +38,9 @@ export class VueComponentModel extends DOMWidgetModel {
     constructor(...args) {
         super(...args);
         this._urlComponent = null;
+        this._urlFetchId = 0;
+        this._destroyed = false;
+        this.once('destroy', () => { this._destroyed = true; });
 
         const [, { widget_manager }] = args;
 
@@ -101,6 +104,8 @@ export class VueComponentModel extends DOMWidgetModel {
          * event only (does not call save_changes() or message the backend); it
          * re-registers the Vue component and refreshes templates that use it. */
         const loadComponentUrl = () => {
+            this._urlFetchId += 1;
+            const fetchId = this._urlFetchId;
             const url = this.get('component_url');
             const hadUrl = this._urlComponent != null;
             this._urlComponent = null;
@@ -108,10 +113,12 @@ export class VueComponentModel extends DOMWidgetModel {
                 if (hadUrl) this.trigger('change:component');
                 return;
             }
-            fetch(url)
-                .then(r => (r.ok ? r.text() : Promise.reject(new Error(`Failed to fetch ${url}: ${r.status}`))))
+            const isStale = () => this._destroyed
+                || this._urlFetchId !== fetchId
+                || this.get('component_url') !== url;
+            fetchText(url, isStale)
                 .then((text) => {
-                    if (this.get('component_url') === url) {
+                    if (text != null && !isStale()) {
                         this._urlComponent = text;
                         if (!this.get('component')) {
                             this.trigger('change:component');
