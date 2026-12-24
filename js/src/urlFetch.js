@@ -26,7 +26,7 @@ function isRetryableStatus(status) {
 
 export function fetchText(url, isStale = () => false) {
     const attemptFetch = (attempt, delayMs) => {
-        if (isStale() || leaving) {
+        if (isStale() || (attempt > 0 && leaving)) {
             return Promise.resolve(null);
         }
         return fetch(url)
