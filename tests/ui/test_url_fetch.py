@@ -115,9 +115,11 @@ def test_template_url_stops_retrying_when_url_changes(
     template = Template(template_url=url1)
     display(vue.VueTemplate(template=template))
 
-    held.wait(url1).fulfill(status=503, body="unavailable")
+    route1 = held.wait(url1)
     template.template_url = url2
-    held.wait(url2).fulfill(
+    route2 = held.wait(url2)
+    route1.fulfill(status=503, body="unavailable")
+    route2.fulfill(
         status=200,
         body='<template><div class="switched-template">new</div></template>',
     )
