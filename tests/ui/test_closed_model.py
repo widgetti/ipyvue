@@ -75,8 +75,11 @@ def test_template_watcher_after_close(
         page_session.locator(".ticking-child >> text=tick-2").wait_for()
         child.close()
         page_session.wait_for_timeout(1000)
-        # the component is still mounted and still ticking
-        page_session.locator(".ticking-child >> text=tick-30").wait_for()
+        # the component is still mounted and still ticking. Not text=tick-30: that shows
+        # for 50 ms, and when it is missed the next match is tick-300, after 15 s
+        page_session.wait_for_function(
+            "document.querySelector('.ticking-child').textContent.split('-')[1] >= 30"
+        )
     assert collector.sync_errors() == []
 
 

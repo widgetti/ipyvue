@@ -3,7 +3,11 @@ import re
 import shutil
 
 import pytest
+import solara.server.settings
 from playwright.sync_api import Page
+
+# The default loader catches clicks while it fades out, 0.9 s in every Solara test.
+solara.server.settings.theme.loader = "plain"
 
 URL_PREFIX = "/ipyvue-test-url/"
 
