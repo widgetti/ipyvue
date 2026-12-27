@@ -118,8 +118,6 @@ export class VueComponentModel extends DOMWidgetModel {
         super(...args);
         this._urlComponent = null;
         this._urlFetchId = 0;
-        this._destroyed = false;
-        this.once('destroy', () => { this._destroyed = true; });
 
         const [, { widget_manager }] = args;
 
@@ -203,9 +201,7 @@ export class VueComponentModel extends DOMWidgetModel {
                 if (hadUrl) this.trigger('change:component');
                 return;
             }
-            const isStale = () => this._destroyed
-                || this._urlFetchId !== fetchId
-                || this.get('component_url') !== url;
+            const isStale = () => this._closed || this._urlFetchId !== fetchId;
             fetchText(url, isStale)
                 .then((text) => {
                     if (text != null && !isStale()) {
