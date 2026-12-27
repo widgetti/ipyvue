@@ -2,7 +2,7 @@
 import {
     WidgetModel,
 } from '@jupyter-widgets/base';
-import { logFetchError } from './urlFetch';
+import { fetchText, logFetchError } from './urlFetch';
 
 export
 class TemplateModel extends WidgetModel {
@@ -22,6 +22,7 @@ class TemplateModel extends WidgetModel {
     initialize(attributes, options) {
         super.initialize(attributes, options);
         this._urlTemplate = null;
+        this._urlFetchId = 0;
         this.on('change:template_url change:esm_module', () => this.loadTemplateUrl());
         this.loadTemplateUrl();
     }
@@ -39,6 +40,8 @@ class TemplateModel extends WidgetModel {
      * frontend VueTemplateRenderer listeners to re-render with getTemplate().
      */
     loadTemplateUrl() {
+        this._urlFetchId += 1;
+        const fetchId = this._urlFetchId;
         const url = this.get('template_url');
         const hadUrl = this._urlTemplate != null;
         this._urlTemplate = null;
@@ -46,10 +49,10 @@ class TemplateModel extends WidgetModel {
             if (hadUrl) this.trigger('change:template');
             return;
         }
-        fetch(url)
-            .then(r => (r.ok ? r.text() : Promise.reject(new Error(`Failed to fetch ${url}: ${r.status}`))))
+        const isStale = () => this._closed || this._urlFetchId !== fetchId;
+        fetchText(url, isStale)
             .then((text) => {
-                if (this.get('template_url') === url && !this.get('esm_module')) {
+                if (text != null && !isStale()) {
                     this._urlTemplate = text;
                     this.trigger('change:template');
                 }
