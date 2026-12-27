@@ -23,8 +23,6 @@ class TemplateModel extends WidgetModel {
         super.initialize(attributes, options);
         this._urlTemplate = null;
         this._urlFetchId = 0;
-        this._destroyed = false;
-        this.once('destroy', () => { this._destroyed = true; });
         this.on('change:template_url change:esm_module', () => this.loadTemplateUrl());
         this.loadTemplateUrl();
     }
@@ -51,10 +49,7 @@ class TemplateModel extends WidgetModel {
             if (hadUrl) this.trigger('change:template');
             return;
         }
-        const isStale = () => this._destroyed
-            || this._urlFetchId !== fetchId
-            || this.get('template_url') !== url
-            || Boolean(this.get('esm_module'));
+        const isStale = () => this._closed || this._urlFetchId !== fetchId;
         fetchText(url, isStale)
             .then((text) => {
                 if (text != null && !isStale()) {
